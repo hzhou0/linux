@@ -148,7 +148,7 @@ static void __ref c_fb_marker(u32 color, u32 row, bool early)
 }
 
 /* Camellia boot diagnostics before the framebuffer console takes over. */
-void __init camellia_boot_status(const char *status)
+void camellia_boot_status(const char *status)
 {
 	enum { stride = 4352, row = 896, left = 28, columns = 64 };
 	const phys_addr_t start = 0x7ba10000ULL + row * stride + left * sizeof(u32);

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VIDEO_CAMELLIA_CAMERA
+	tristate "Xiaomi Camellia rear camera"
+	depends on VIDEO_DEV && I2C && OF && COMMON_CLK && MTK_SMI
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	select VIDEOBUF2_VMALLOC
+	help
+	  Rear OV48B camera on the Xiaomi Camellia (MT6833), captured
+	  through SENINF3 and CAMSV4.

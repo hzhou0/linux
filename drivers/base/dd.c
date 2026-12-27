@@ -79,6 +79,25 @@ static void __device_set_deferred_probe_reason(const struct device *dev, char *r
 /*
  * deferred_probe_work_func() - Retry probing devices in the active list.
  */
+void camellia_boot_status(const char *status);
+
+/*
+ * Draw straight to the framebuffer: console output is flushed by a worker
+ * that may be queued on the CPU that hangs.
+ */
+static void camellia_probe_status(const char *what, struct device *dev)
+{
+	static unsigned int count;
+	char status[65];
+
+	/* The boot marker is only for startup, before userspace runs. */
+	if (system_state >= SYSTEM_RUNNING)
+		return;
+	scnprintf(status, sizeof(status), "%u %s %s", ++count, what,
+		  dev_name(dev));
+	camellia_boot_status(status);
+}
+
 static void deferred_probe_work_func(struct work_struct *work)
 {
 	struct device *dev;
@@ -120,8 +139,13 @@ static void deferred_probe_work_func(struct work_struct *work)
 		 */
 		device_pm_move_to_tail(dev);
 
-		dev_dbg(dev, "Retrying from deferred list\n");
+		/* Camellia bring-up: name each device before its probe can hang. */
+		dev_info(dev, "deferred probe: retrying\n");
+		camellia_probe_status("retry", dev);
 		bus_probe_device(dev);
+		dev_info(dev, "deferred probe: %s\n",
+			 dev->driver ? "bound" : "still waiting");
+		camellia_probe_status(dev->driver ? "bound" : "waits", dev);
 		mutex_lock(&deferred_probe_mutex);
 
 		put_device(dev);

@@ -1,3 +1,14 @@
+# Fixed settings for the MT6833, formerly passed on the make command line
+MTK_COMBO_CHIP := SOC2_1X1
+WLAN_CHIP_ID := 6833
+CONFIG_MTK_PLATFORM := mt6833
+CONFIG_MTK_COMBO_WIFI := m
+CONFIG_MTK_COMBO_WIFI_HIF := axi
+TARGET_BUILD_VARIANT := userdebug
+MTK_WLAN_SERVICE := yes
+MTK_ANDROID_WMT := y
+MTK_ANDROID_EMI := y
+
 ifeq ($(CONFIG_MTK_PLATFORM),)
 	CONFIG_MTK_PLATFORM := mt$(WLAN_CHIP_ID)
 endif
@@ -39,7 +50,8 @@ ifeq ($(KBUILD_MODPOST_FAIL_ON_WARNINGS),)
     KBUILD_MODPOST_FAIL_ON_WARNINGS=y
 endif
 
-DRIVER_BUILD_DATE=$(shell date +%Y%m%d%H%M%S)
+# A timestamp here would rebuild the whole driver on every make
+DRIVER_BUILD_DATE := in-tree
 ccflags-y += -DDRIVER_BUILD_DATE='"$(DRIVER_BUILD_DATE)"'
 # ---------------------------------------------------
 # Compile Options

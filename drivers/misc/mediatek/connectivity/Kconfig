@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-2.0-only
+menuconfig MTK_CONNSYS
+	bool "MediaTek vendor connectivity stack (MT6833)"
+	depends on ARM64 && ARCH_MEDIATEK && CC_IS_CLANG
+	help
+	  Vendor Wi-Fi and Bluetooth drivers for the radio block in the
+	  MT6833, with the MT6631 radio chip. They only build as modules.
+
+if MTK_CONNSYS
+
+config MTK_CONNSYS_BTIF
+	tristate "BTIF link to the radio block"
+	depends on m
+
+config MTK_CONNSYS_WMT
+	tristate "WMT power, firmware and transport driver"
+	depends on MTK_CONNSYS_BTIF && m
+	help
+	  Powers the radio block, loads its firmware and carries traffic for
+	  the Bluetooth and Wi-Fi drivers. Needs the wmtload and wmtlaunch
+	  userspace helpers.
+
+config MTK_CONNSYS_BT
+	tristate "Bluetooth over WMT/STP"
+	depends on MTK_CONNSYS_WMT && BT && m
+
+config MTK_CONNSYS_WIFI
+	tristate "gen4m Wi-Fi driver"
+	depends on MTK_CONNSYS_WMT && CFG80211 && m
+
+endif

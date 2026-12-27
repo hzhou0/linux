@@ -35,8 +35,8 @@
 		#size-cells = <2>;
 		ranges;
 
-		bootargs = "earlycon=uart8250,mmio32,0x11002000 earlyprintk=serial,ttyS0,921600 console=tty0 console=ttyS0,921600n1 loglevel=8 ignore_loglevel clk_ignore_unused pd_ignore_unused";
-		stdout-path = "serial0:921600n8";
+		/* linux,initrd-start/end are filled in when the boot image is made. */
+		bootargs = "console=tty0 loglevel=8 ignore_loglevel clk_ignore_unused pd_ignore_unused initramfs_async=0 maxcpus=8 ramoops.mem_address=0x48090000 ramoops.mem_size=0xe0000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000 rcupdate.rcu_cpu_stall_timeout=5 panic=1";
 
 		/* Empirically verified on this device (see KERNEL-LOAD-FIX-NOTES.md):
 		 * LK scans out from 0x7ba10000 (pitch 4352), NOT the atag
@@ -44,10 +44,24 @@
 		framebuffer0: framebuffer@7ba10000 {
 			compatible = "simple-framebuffer";
 			memory-region = <&framebuffer_reserved>;
-				width = <1080>;
+			width = <1080>;
 			height = <2400>;
 			stride = <4352>;
 			format = "a8r8g8b8";
+			/* The LK scanout and the camera share these MMSYS clocks. */
+			clocks = <&mmsys CLK_MM_SMI_INFRA>,
+				 <&mmsys CLK_MM_SMI_COMMON>,
+				 <&mmsys CLK_MM_SMI_GALS>,
+				 <&mmsys CLK_MM_SMI_IOMMU>,
+				 <&mmsys CLK_MM_DSI0>,
+				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>;
+			xiaomi,dsi-handoff = <&dsi_handoff>;
+			/*
+			 * No backlight property yet: this phone has a KTD3137 at
+			 * 0x37 on i2c6, not the LM3697 at 0x36 found on other
+			 * units. simpledrm does not start until the backlight it
+			 * points to has probed.
+			 */
 			status = "okay";
 		};
 	};
@@ -181,43 +195,60 @@
 			no-map;
 		};
 
-		ap_md_c_smem: memory@8a000000 {
-			reg = <0 0x8a000000 0 0x2960000>;
+		/*
+		 * Modem memory, as the bootloader lists it on V13.0.6.0.SKSMIXM.
+		 * Android releases part of it after a handshake with the modem
+		 * that this kernel doesn't do, so all of it stays reserved.
+		 */
+		ap_md_c_smem: memory@86000000 {
+			reg = <0 0x86000000 0 0x2960000>;
 			no-map;
 		};
 
-		ap_md_nc_smem: memory@8e000000 {
-			reg = <0 0x8e000000 0 0x1b0000>;
+		ap_md_nc_smem: memory@8a000000 {
+			reg = <0 0x8a000000 0 0x1b0000>;
 			no-map;
 		};
 
-		drdi_memory: memory@99fd0000 {
-			reg = <0 0x99fd0000 0 0xf0000>;
+		md_mem_usage0: memory@8c000000 {
+			reg = <0 0x8c000000 0 0x1fd0000>;
 			no-map;
 		};
 
-		md_mem_usage0: memory@b3bd0000 {
-			reg = <0 0xb3bd0000 0 0x1730000>;
+		drdi_memory: memory@8dfd0000 {
+			reg = <0 0x8dfd0000 0 0x100000>;
 			no-map;
 		};
 
-		md_mem_usage1: memory@9c000000 {
-			reg = <0 0x9c000000 0 0x7710000>;
+		md_mem_usage1: memory@8e0d0000 {
+			reg = <0 0x8e0d0000 0 0x10000>;
 			no-map;
 		};
 
-		md_mem_usage2: memory@9b000000 {
-			reg = <0 0x9b000000 0 0x150000>;
+		md_mem_usage2: memory@8f000000 {
+			reg = <0 0x8f000000 0 0x150000>;
 			no-map;
 		};
 
-		md_mem_usage3: memory@9a0c0000 {
-			reg = <0 0x9a0c0000 0 0x10000>;
+		md_mem_usage3: memory@90000000 {
+			reg = <0 0x90000000 0 0x7610000>;
 			no-map;
 		};
 
-		md_mem_usage4: memory@98000000 {
-			reg = <0 0x98000000 0 0x1fd0000>;
+		md_mem_usage4: memory@a7bd0000 {
+			reg = <0 0xa7bd0000 0 0x1730000>;
+			no-map;
+		};
+
+		consys_mem: consys@be000000 {
+			reg = <0 0xbe000000 0 0x500000>;
+			no-map;
+		};
+
+		wifi_mem: wifi@bf000000 {
+			compatible = "shared-dma-pool";
+			reg = <0 0xbf000000 0 0x600000>;
+			size = <0 0x600000>;
 			no-map;
 		};
 
@@ -230,6 +261,73 @@
 			reg = <1 0xbffff000 0 0x1000>;
 			no-map;
 		};
+	};
+
+	battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <5000000>;
+		voltage-min-design-microvolt = <3400000>;
+		voltage-max-design-microvolt = <4350000>;
+		factory-internal-resistance-micro-ohms = <90000>;
+		ocv-capacity-celsius = <25>;
+		ocv-capacity-table-0 = <4418000 100>, <4365000 95>, <4310000 90>,
+					       <4249000 85>, <4188000 80>, <4130000 75>,
+					       <4075000 70>, <4024000 65>, <3977000 60>,
+					       <3916000 55>, <3874000 50>, <3847000 45>,
+					       <3824000 40>, <3806000 35>, <3790000 30>,
+					       <3769000 25>, <3748000 20>, <3720000 15>,
+					       <3695000 10>, <3661000 5>, <3481000 2>,
+					       <3072000 0>;
+	};
+
+	fuel-gauge {
+		compatible = "mediatek,mt6359-fuel-gauge";
+		mediatek,pmic = <&pmic>;
+		mediatek,sense-resistor-micro-ohms = <5000>;
+		io-channels = <&mt6360_adc 4>;
+		io-channel-names = "voltage";
+		monitored-battery = <&battery>;
+		power-supplies = <&mt6360_charger>;
+	};
+
+	touch_spi: spi {
+		compatible = "spi-gpio";
+		sck-gpios = <&pio 97 GPIO_ACTIVE_HIGH>;
+		mosi-gpios = <&pio 13 GPIO_ACTIVE_HIGH>;
+		miso-gpios = <&pio 12 GPIO_ACTIVE_HIGH>;
+		cs-gpios = <&pio 98 GPIO_ACTIVE_LOW>;
+		num-chipselects = <1>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_spi_pins>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		touchscreen@0 {
+			compatible = "focaltech,ft8722";
+			reg = <0>;
+			spi-max-frequency = <6000000>;
+			reset-gpios = <&pio 15 GPIO_ACTIVE_LOW>;
+			irq-gpios = <&pio 14 GPIO_ACTIVE_LOW>;
+			firmware-name = "focaltech_ts_fw_tianma.bin";
+			touchscreen-size-x = <1080>;
+			touchscreen-size-y = <2400>;
+		};
+	};
+
+	sound {
+		compatible = "mediatek,mt6833-mt6359-sound";
+		model = "Camellia";
+		mediatek,platform = <&afe>;
+		aux-devs = <&speaker_amp>;
+		pinctrl-names = "aud_clk_mosi_off", "aud_clk_mosi_on",
+				"aud_dat_mosi_off", "aud_dat_mosi_on",
+				"aud_dat_miso_off", "aud_dat_miso_on";
+		pinctrl-0 = <&aud_clk_off>;
+		pinctrl-1 = <&aud_clk_on>;
+		pinctrl-2 = <&aud_data_off>;
+		pinctrl-3 = <&aud_data_on>;
+		pinctrl-4 = <&aud_miso_off>;
+		pinctrl-5 = <&aud_miso_on>;
 	};
 
 	mt6359_vmch_fixed_reg: ldo-vmch {
@@ -268,6 +366,224 @@
 	status = "okay";
 };
 
+&pmic {
+	interrupts-extended = <&pio 118 IRQ_TYPE_LEVEL_HIGH>;
+
+	keys {
+		compatible = "mediatek,mt6359-keys";
+
+		/* The driver expects power before home. */
+		power {
+			linux,keycodes = <KEY_POWER>;
+			wakeup-source;
+		};
+
+		home {
+			linux,keycodes = <KEY_VOLUMEUP>;
+		};
+	};
+};
+
+&mt6359_vsram_md_ldo_reg {
+	/* Keep VSRAM within 200 mV of the GPU operating points. */
+	regulator-min-microvolt = <850000>;
+	regulator-max-microvolt = <850000>;
+	regulator-always-on;
+};
+
+&mfg0 {
+	domain-supply = <&mt6359_vproc1_buck_reg>;
+};
+
+/*
+ * The GPU power controller hangs the CPU when it probes during boot, before
+ * the MT6359 regulator modules are loaded. Keep the GPU off until it can be
+ * enabled after them.
+ */
+&gpu_spm {
+	status = "disabled";
+};
+
+&mfgcfg {
+	status = "disabled";
+};
+
+&gpu {
+	mali-supply = <&mt6359_vproc1_buck_reg>;
+	status = "disabled";
+};
+
+&btif {
+	status = "okay";
+};
+
+&wifi {
+	memory-region = <&wifi_mem>;
+	status = "okay";
+};
+
+&consys {
+	memory-region = <&consys_mem>;
+	pmic = <&pmic>;
+	vcn13-supply = <&mt6359_vcn13_ldo_reg>;
+	vcn18-supply = <&mt6359_vcn18_ldo_reg>;
+	vcn33_1_bt-supply = <&mt6359_vcn33_1_bt_ldo_reg>;
+	vcn33_1_wifi-supply = <&mt6359_vcn33_1_wifi_ldo_reg>;
+	vcn33_2_wifi-supply = <&mt6359_vcn33_2_wifi_ldo_reg>;
+	status = "okay";
+};
+
+&keypad {
+	pinctrl-names = "default";
+	pinctrl-0 = <&keypad_pins>;
+	keypad,num-rows = <1>;
+	keypad,num-columns = <1>;
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_VOLUMEDOWN)>;
+	debounce-delay-ms = <32>;
+	status = "okay";
+};
+
+&spi2 {
+	mediatek,pad-select = <0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sensor_spi_pins>;
+	status = "okay";
+
+	accelerometer@0 {
+		compatible = "invensense,icm40607";
+		reg = <0>;
+		spi-max-frequency = <500000>;
+		/* Map native sensor axes to the display frame. */
+		mount-matrix = "1", "0", "0",
+			       "0", "1", "0",
+			       "0", "0", "1";
+	};
+};
+
+/* Rear camera sensor */
+&i2c2 {
+	clock-frequency = <100000>;
+	mediatek,use-push-pull;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2_pins>;
+	status = "okay";
+};
+
+&i2c5 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c5_pins>;
+	status = "okay";
+
+	mt6360: pmic@34 {
+		compatible = "mediatek,mt6360";
+		reg = <0x34>;
+		interrupts-extended = <&pio 10 IRQ_TYPE_EDGE_FALLING>;
+		interrupt-names = "IRQB";
+		interrupt-controller;
+		#interrupt-cells = <1>;
+
+		mt6360_adc: adc {
+			compatible = "mediatek,mt6360-adc";
+			#io-channel-cells = <1>;
+		};
+
+		mt6360_charger: charger {
+			compatible = "mediatek,mt6360-chg";
+			richtek,keep-boot-config;
+			richtek,report-mains;
+		};
+
+		led-controller {
+			compatible = "mediatek,mt6360-led";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			led@4 {
+				reg = <4>;
+				color = <LED_COLOR_ID_WHITE>;
+				function = LED_FUNCTION_TORCH;
+				function-enumerator = <1>;
+				led-max-microamp = <50000>;
+				flash-max-microamp = <50000>;
+				flash-max-timeout-us = <64000>;
+				default-state = "off";
+			};
+
+			led@5 {
+				reg = <5>;
+				color = <LED_COLOR_ID_WHITE>;
+				function = LED_FUNCTION_TORCH;
+				function-enumerator = <2>;
+				led-max-microamp = <50000>;
+				flash-max-microamp = <50000>;
+				flash-max-timeout-us = <64000>;
+				default-state = "off";
+			};
+		};
+	};
+};
+
+/* Speaker amplifier, and the KTD3137 backlight at 0x37 (no driver yet) */
+&i2c6 {
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6_pins>;
+	status = "okay";
+
+	speaker_amp: amplifier@34 {
+		compatible = "xiaomi,camellia-fs1815";
+		reg = <0x34>;
+		reset-gpios = <&pio 139 GPIO_ACTIVE_LOW>;
+	};
+};
+
+/* Rear camera power supply chip */
+&i2c7 {
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7_pins>;
+	status = "okay";
+};
+
+&{/soc} {
+	/* Lets simpledrm switch the panel LK started to 90 Hz. */
+	dsi_handoff: dsi@14013000 {
+		compatible = "xiaomi,camellia-dsi-handoff";
+		reg = <0 0x14013000 0 0x1000>;
+	};
+
+	camera-probe {
+		compatible = "xiaomi,camellia-camera-probe";
+		pinctrl-names = "default";
+		pinctrl-0 = <&camera_mclk_pins>;
+		clocks = <&topckgen CLK_TOP_CAMTG2_SEL>,
+			 <&topckgen CLK_TOP_TCK_26M_MX9>;
+		clock-names = "mclk", "ref";
+		reset-gpios = <&pio 56 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
+		camera-i2c = <&i2c2>;
+		ldo-i2c = <&i2c7>;
+	};
+
+	camera-receiver@1a004000 {
+		compatible = "xiaomi,camellia-camera-receiver-probe";
+		reg = <0 0x1a004000 0 0x6000>,
+		      <0 0x11c80000 0 0x8000>,
+		      <0 0x1a092000 0 0x6000>;
+		reg-names = "seninf", "mipi-rx", "camsv";
+		iommus = <&iommu0 MTK_M4U_ID(13, 6)>;
+		power-domains = <&camera_spm MT6833_POWER_DOMAIN_CAM>;
+		clocks = <&camsys_main CLK_CAM_M_SENINF>,
+			 <&topckgen CLK_TOP_SENINF_SEL>,
+			 <&topckgen CLK_TOP_SENINF1_SEL>,
+			 <&topckgen CLK_TOP_SENINF2_SEL>,
+			 <&camsys_main CLK_CAM_M_CAMSV1>;
+		clock-names = "seninf", "seninf0-top", "seninf1-top",
+			      "seninf2-top", "camsv";
+	};
+};
+
 &mmc1 {
 	status = "okay";
 	pinctrl-names = "default", "state_uhs";
@@ -291,6 +607,117 @@
 };
 
 &pio {
+	aud_clk_off: aud-clk-off {
+		pins {
+			pinmux = <PINMUX_GPIO152__FUNC_GPIO152>,
+				 <PINMUX_GPIO153__FUNC_GPIO153>;
+			input-enable;
+			bias-pull-down;
+		};
+	};
+
+	aud_clk_on: aud-clk-on {
+		pins {
+			pinmux = <PINMUX_GPIO152__FUNC_AUD_CLK_MOSI>,
+				 <PINMUX_GPIO153__FUNC_AUD_SYNC_MOSI>;
+			input-schmitt-enable;
+			bias-disable;
+		};
+	};
+
+	aud_data_off: aud-data-off {
+		pins {
+			pinmux = <PINMUX_GPIO154__FUNC_GPIO154>,
+				 <PINMUX_GPIO155__FUNC_GPIO155>;
+			input-enable;
+			bias-pull-down;
+		};
+	};
+
+	aud_data_on: aud-data-on {
+		pins {
+			pinmux = <PINMUX_GPIO154__FUNC_AUD_DAT_MOSI0>,
+				 <PINMUX_GPIO155__FUNC_AUD_DAT_MOSI1>;
+			input-schmitt-enable;
+			bias-disable;
+		};
+	};
+
+	aud_miso_off: aud-miso-off {
+		pins {
+			pinmux = <PINMUX_GPIO159__FUNC_GPIO159>;
+			input-enable;
+			bias-pull-down;
+		};
+	};
+
+	aud_miso_on: aud-miso-on {
+		pins {
+			pinmux = <PINMUX_GPIO159__FUNC_AUD_DAT_MISO0>;
+			input-schmitt-enable;
+			bias-disable;
+		};
+	};
+
+	camera_mclk_pins: camera-mclk-pins {
+		pins {
+			pinmux = <PINMUX_GPIO50__FUNC_CMMCLK1>;
+			drive-strength = <6>;
+		};
+	};
+
+	i2c2_pins: i2c2-pins {
+		pins {
+			pinmux = <PINMUX_GPIO101__FUNC_SCL2>,
+				 <PINMUX_GPIO102__FUNC_SDA2>;
+		};
+	};
+
+	i2c5_pins: i2c5-pins {
+		pins {
+			pinmux = <PINMUX_GPIO107__FUNC_SCL5>,
+				 <PINMUX_GPIO108__FUNC_SDA5>;
+		};
+	};
+
+	i2c6_pins: i2c6-pins {
+		pins {
+			pinmux = <PINMUX_GPIO109__FUNC_SCL6>,
+				 <PINMUX_GPIO110__FUNC_SDA6>;
+		};
+	};
+
+	i2c7_pins: i2c7-pins {
+		pins {
+			pinmux = <PINMUX_GPIO111__FUNC_SCL7>,
+				 <PINMUX_GPIO112__FUNC_SDA7>;
+		};
+	};
+
+	keypad_pins: keypad-pins {
+		pins {
+			pinmux = <PINMUX_GPIO79__FUNC_KPCOL0>,
+				 <PINMUX_GPIO81__FUNC_KPROW0>;
+		};
+	};
+
+	sensor_spi_pins: sensor-spi-pins {
+		pins {
+			pinmux = <PINMUX_GPIO31__FUNC_SPI2_CLK>,
+				 <PINMUX_GPIO32__FUNC_SPI2_CSB>,
+				 <PINMUX_GPIO33__FUNC_SPI2_MO>,
+				 <PINMUX_GPIO34__FUNC_SPI2_MI>;
+			input-enable;
+		};
+	};
+
+	touch_spi_pins: touch-spi-pins {
+		pins-miso {
+			pinmux = <PINMUX_GPIO12__FUNC_GPIO12>;
+			input-enable;
+		};
+	};
+
 	mmc1_pins_default: mmc1-pins-default-state {
 		pins-clk {
 			pinmux = <PINMUX_GPIO125__FUNC_MSDC1_CLK>;
@@ -336,6 +763,8 @@
 &ufs {
 	status = "okay";
 	mediatek,ufs-disable-mcq;
+	/* Keep the link active; the root filesystem is on UFS. */
+	mediatek,ufs-disable-ah8;
 	/* Keep the VCC rail enabled by the bootloader during bring-up. */
 	/delete-property/ vcc-supply;
 };
