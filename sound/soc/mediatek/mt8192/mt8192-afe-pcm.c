@@ -14,6 +14,7 @@
 #include <linux/of_address.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/reset.h>
 #include <sound/soc.h>
 
@@ -2159,12 +2160,18 @@ static const dai_register_cb dai_register_cbs[] = {
 	mt8192_dai_memif_register,
 };
 
+struct mt8192_afe_soc_data {
+	bool memif_32bit_supported;
+	bool has_audiosys_reset;
+};
+
 static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
 {
 	struct mtk_base_afe *afe;
 	struct mt8192_afe_private *afe_priv;
 	struct device *dev = &pdev->dev;
-	struct reset_control *rstc;
+	const struct mt8192_afe_soc_data *soc = device_get_match_data(dev);
+	struct reset_control *rstc = NULL;
 	int i, ret, irq_id;
 
 	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(34));
@@ -2195,7 +2202,8 @@ static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
 		return ret;
 
 	/* reset controller to reset audio regs before regmap cache */
-	rstc = devm_reset_control_get_exclusive(dev, "audiosys");
+	if (soc->has_audiosys_reset)
+		rstc = devm_reset_control_get_exclusive(dev, "audiosys");
 	if (IS_ERR(rstc))
 		return dev_err_probe(dev, PTR_ERR(rstc), "could not get audiosys reset\n");
 
@@ -2288,7 +2296,7 @@ static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
 	afe->irq_fs = mt8192_irq_fs;
 	afe->get_dai_fs = mt8192_get_dai_fs;
 	afe->get_memif_pbuf_size = mt8192_get_memif_pbuf_size;
-	afe->memif_32bit_supported = 1;
+	afe->memif_32bit_supported = soc->memif_32bit_supported;
 
 	afe->runtime_resume = mt8192_afe_runtime_resume;
 	afe->runtime_suspend = mt8192_afe_runtime_suspend;
@@ -2316,8 +2324,19 @@ static void mt8192_afe_pcm_dev_remove(struct platform_device *pdev)
 	mt8192_afe_disable_clock(afe);
 }
 
+static const struct mt8192_afe_soc_data mt6833_afe_soc_data = {
+	.memif_32bit_supported = false,
+	.has_audiosys_reset = false,
+};
+
+static const struct mt8192_afe_soc_data mt8192_afe_soc_data = {
+	.memif_32bit_supported = true,
+	.has_audiosys_reset = true,
+};
+
 static const struct of_device_id mt8192_afe_pcm_dt_match[] = {
-	{ .compatible = "mediatek,mt8192-audio", },
+	{ .compatible = "mediatek,mt6833-audio", .data = &mt6833_afe_soc_data },
+	{ .compatible = "mediatek,mt8192-audio", .data = &mt8192_afe_soc_data },
 	{},
 };
 MODULE_DEVICE_TABLE(of, mt8192_afe_pcm_dt_match);
