@@ -18,9 +18,13 @@
 #define FS1815_SYSCTRL		0x11
 #define FS1815_SPKCOEF		0x14
 
+struct fs1815_setting;
+
 struct fs1815 {
 	struct gpio_desc *reset;
 	struct regmap *regmap;
+	const struct fs1815_setting *music;
+	size_t num_music;
 };
 
 static const struct reg_sequence camellia_common[] = {
@@ -54,6 +58,15 @@ static const struct fs1815_setting camellia_music[] = {
 	{ 0x59, 0xf000, 0x0000 }, { 0x19, 0x001f, 0x0013 },
 	{ 0x5a, 0xffff, 0xf8c0 }, { 0xbc, 0x01f0, 0x0010 },
 	{ 0x1f, 0xffff, 0x0000 },
+};
+
+static const struct fs1815_setting camellia_music_rev13[] = {
+	{ 0x4c, 0x0008, 0x0000 }, { 0x22, 0xffff, 0x0108 },
+	{ 0x23, 0xffff, 0x0005 }, { 0x20, 0xffff, 0x1722 },
+	{ 0x18, 0xffff, 0x000c }, { 0x1f, 0xffff, 0xca91 },
+	{ 0x58, 0xffff, 0x820a }, { 0x59, 0xf000, 0x0000 },
+	{ 0x19, 0x001f, 0x0013 }, { 0x5a, 0xffff, 0xf8d0 },
+	{ 0xbc, 0x01f0, 0x0010 }, { 0x1f, 0xffff, 0x0000 },
 };
 
 static int fs1815_enable(struct fs1815 *amp)
@@ -92,8 +105,8 @@ static int fs1815_enable(struct fs1815 *amp)
 	if (ret)
 		return ret;
 
-	for (size_t i = 0; i < ARRAY_SIZE(camellia_music); i++) {
-		const struct fs1815_setting *setting = &camellia_music[i];
+	for (size_t i = 0; i < amp->num_music; i++) {
+		const struct fs1815_setting *setting = &amp->music[i];
 
 		ret = regmap_update_bits(regmap, setting->reg, setting->mask, setting->value);
 		if (ret)
@@ -185,9 +198,16 @@ static int fs1815_probe(struct i2c_client *client)
 	gpiod_set_value_cansleep(amp->reset, 1);
 	if (ret)
 		return dev_err_probe(dev, ret, "unable to read amplifier identification\n");
-	if (id != 0x0012 || revision != 0x0012)
+	if (id == 0x0012 && revision == 0x0012) {
+		amp->music = camellia_music;
+		amp->num_music = ARRAY_SIZE(camellia_music);
+	} else if (id == 0x0012 && revision == 0x0013) {
+		amp->music = camellia_music_rev13;
+		amp->num_music = ARRAY_SIZE(camellia_music_rev13);
+	} else {
 		return dev_err_probe(dev, -ENODEV, "unsupported amplifier ID %#x revision %#x\n",
 				     id, revision);
+	}
 
 	i2c_set_clientdata(client, amp);
 	return devm_snd_soc_register_component(dev, &fs1815_component, NULL, 0);

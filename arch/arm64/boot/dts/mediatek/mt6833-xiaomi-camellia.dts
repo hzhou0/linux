@@ -36,7 +36,7 @@
 		ranges;
 
 		/* linux,initrd-start/end are filled in when the boot image is made. */
-		bootargs = "console=tty0 loglevel=8 ignore_loglevel clk_ignore_unused pd_ignore_unused initramfs_async=0 maxcpus=8 ramoops.mem_address=0x48090000 ramoops.mem_size=0xe0000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000 rcupdate.rcu_cpu_stall_timeout=5 panic=1";
+		bootargs = "console=tty0 loglevel=8 ignore_loglevel clk_ignore_unused pd_ignore_unused regulator_ignore_unused initramfs_async=0 maxcpus=8 ramoops.mem_address=0x48090000 ramoops.mem_size=0xe0000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000 rcupdate.rcu_cpu_stall_timeout=5 panic=1";
 
 		/* Empirically verified on this device (see KERNEL-LOAD-FIX-NOTES.md):
 		 * LK scans out from 0x7ba10000 (pitch 4352), NOT the atag
@@ -384,6 +384,15 @@
 	};
 };
 
+/* VGPU11 and VPROC2 power the CPU clusters, and there is no cpufreq user yet. */
+&mt6359_vgpu11_buck_reg {
+	regulator-always-on;
+};
+
+&mt6359_vproc2_buck_reg {
+	regulator-always-on;
+};
+
 &mt6359_vsram_md_ldo_reg {
 	/* Keep VSRAM within 200 mV of the GPU operating points. */
 	regulator-min-microvolt = <850000>;
@@ -395,22 +404,9 @@
 	domain-supply = <&mt6359_vproc1_buck_reg>;
 };
 
-/*
- * The GPU power controller hangs the CPU when it probes during boot, before
- * the MT6359 regulator modules are loaded. Keep the GPU off until it can be
- * enabled after them.
- */
-&gpu_spm {
-	status = "disabled";
-};
-
-&mfgcfg {
-	status = "disabled";
-};
-
 &gpu {
 	mali-supply = <&mt6359_vproc1_buck_reg>;
-	status = "disabled";
+	status = "okay";
 };
 
 &btif {
