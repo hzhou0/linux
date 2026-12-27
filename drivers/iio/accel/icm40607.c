@@ -11,6 +11,8 @@
 #define ICM40607_ACCEL_DATA_X		0x1f
 #define ICM40607_ACCEL_DATA_Y		0x21
 #define ICM40607_ACCEL_DATA_Z		0x23
+#define ICM40607_INTF_CONFIG0		0x4c
+#define ICM40607_SENSOR_DATA_BE		BIT(4)
 #define ICM40607_PWR_MGMT0		0x4e
 #define ICM40607_ACCEL_MODE		GENMASK(1, 0)
 #define ICM40607_ACCEL_LOW_NOISE		0x03
@@ -123,6 +125,11 @@ static int icm40607_probe(struct spi_device *spi)
 		return dev_err_probe(dev, -ENODEV, "unexpected chip ID %#x\n", chip_id);
 
 	ret = iio_read_mount_matrix(dev, &data->orientation);
+	if (ret)
+		return ret;
+
+	ret = regmap_set_bits(data->regmap, ICM40607_INTF_CONFIG0,
+			      ICM40607_SENSOR_DATA_BE);
 	if (ret)
 		return ret;
 
