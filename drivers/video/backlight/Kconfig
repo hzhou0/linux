@@ -144,6 +144,13 @@ config BACKLIGHT_CLASS_DEVICE
 
 if BACKLIGHT_CLASS_DEVICE
 
+config BACKLIGHT_KTD3137_CAMELLIA
+	tristate "Kinetic KTD3137 backlight on Xiaomi Camellia"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Control the bootloader-configured KTD3137 LCD backlight on Camellia.
+
 config BACKLIGHT_LM3697_CAMELLIA
 	tristate "TI LM3697 backlight on Xiaomi Camellia"
 	depends on I2C

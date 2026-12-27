@@ -56,12 +56,6 @@
 				 <&mmsys CLK_MM_DSI0>,
 				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>;
 			xiaomi,dsi-handoff = <&dsi_handoff>;
-			/*
-			 * No backlight property yet: this phone has a KTD3137 at
-			 * 0x37 on i2c6, not the LM3697 at 0x36 found on other
-			 * units. simpledrm does not start until the backlight it
-			 * points to has probed.
-			 */
 			status = "okay";
 		};
 	};
@@ -520,7 +514,7 @@
 	};
 };
 
-/* Speaker amplifier, and the KTD3137 backlight at 0x37 (no driver yet) */
+/* Speaker amplifier and backlight */
 &i2c6 {
 	clock-frequency = <100000>;
 	pinctrl-names = "default";
@@ -531,6 +525,11 @@
 		compatible = "xiaomi,camellia-fs1815";
 		reg = <0x34>;
 		reset-gpios = <&pio 139 GPIO_ACTIVE_LOW>;
+	};
+
+	backlight: backlight@36 {
+		compatible = "xiaomi,camellia-ktd3137";
+		reg = <0x36>;
 	};
 };
 
