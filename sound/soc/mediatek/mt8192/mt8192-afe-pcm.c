@@ -2096,14 +2096,18 @@ static int mt8192_afe_runtime_resume(struct device *dev)
 	struct mt8192_afe_private *afe_priv = afe->platform_priv;
 	int ret;
 
-	ret = mt8192_afe_enable_clock(afe);
-	if (ret)
-		return ret;
+	if (afe_priv->pm_runtime_bypass_reg_ctl)
+		return mt8192_afe_enable_clock(afe);
 
-	if (!afe->regmap || afe_priv->pm_runtime_bypass_reg_ctl)
-		goto skip_regmap;
-
+	/* the clock gates are volatile, so cache only would drop the writes */
 	regcache_cache_only(afe->regmap, false);
+
+	ret = mt8192_afe_enable_clock(afe);
+	if (ret) {
+		regcache_cache_only(afe->regmap, true);
+		return ret;
+	}
+
 	regcache_sync(afe->regmap);
 
 	/* enable audio sys DCM for power saving */
@@ -2122,7 +2126,6 @@ static int mt8192_afe_runtime_resume(struct device *dev)
 	/* enable AFE */
 	regmap_update_bits(afe->regmap, AFE_DAC_CON0, AFE_ON_MASK_SFT, 0x1);
 
-skip_regmap:
 	return 0;
 }
 
