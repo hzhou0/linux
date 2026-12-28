@@ -44,10 +44,10 @@
 				};
 
 				core3 {
-					cpu = <&cpu3>;
-				};
-				
-				core4 {
+						cpu = <&cpu3>;
+					};
+
+					core4 {
 					cpu = <&cpu4>;
 				};
 
@@ -72,77 +72,85 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x00>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpuoff_l &clusteroff_l &mcusysoff &s2idle>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
 		};
 
-		cpu1: cpu@1 {
+		cpu1: cpu@100 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x100>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpuoff_l &clusteroff_l &mcusysoff &s2idle>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
 		};
 
-		cpu2: cpu@2 {
+		cpu2: cpu@200 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x200>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpuoff_l &clusteroff_l &mcusysoff &s2idle>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
 		};
 
-		cpu3: cpu@3 {
+		cpu3: cpu@300 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x300>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpuoff_l &clusteroff_l &mcusysoff &s2idle>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
 		};
 
-		cpu4: cpu@4 {
+		cpu4: cpu@400 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x400>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpuoff_l &clusteroff_l &mcusysoff &s2idle>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
 		};
 
-		cpu5: cpu@5 {
+		cpu5: cpu@500 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x500>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpuoff_l &clusteroff_l &mcusysoff &s2idle>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
 		};
 
-		cpu6: cpu@100 {
+		cpu6: cpu@600 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a76";
 			reg = <0x600>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpuoff_l &clusteroff_l &mcusysoff &s2idle>;
+			cpu-idle-states = <&cpu_ret_b &cpu_off_b>;
 		};
 
-		cpu7: cpu@101 {
+		cpu7: cpu@700 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a76";
 			reg = <0x700>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpuoff_l &clusteroff_l &mcusysoff &s2idle>;
-
+			cpu-idle-states = <&cpu_ret_b &cpu_off_b>;
 		};
 
 		idle-states {
-			entry-method = "arm,psci";
-			cpuoff_l: cpuoff_l {
+			entry-method = "psci";
+
+			cpu_ret_l: cpu-retention-l {
 				compatible = "arm,idle-state";
 				arm,psci-suspend-param = <0x00010001>;
 				local-timer-stop;
@@ -151,7 +159,7 @@
 				min-residency-us = <1600>;
 			};
 
-			cpuoff_b: cpuoff_b {
+			cpu_ret_b: cpu-retention-b {
 				compatible = "arm,idle-state";
 				arm,psci-suspend-param = <0x00010001>;
 				local-timer-stop;
@@ -160,7 +168,7 @@
 				min-residency-us = <1400>;
 			};
 
-			clusteroff_l: clusteroff_l {
+			cpu_off_l: cpu-off-l {
 				compatible = "arm,idle-state";
 				arm,psci-suspend-param = <0x01010001>;
 				local-timer-stop;
@@ -169,31 +177,13 @@
 				min-residency-us = <2100>;
 			};
 
-			clusteroff_b: clusteroff_b {
+			cpu_off_b: cpu-off-b {
 				compatible = "arm,idle-state";
 				arm,psci-suspend-param = <0x01010001>;
 				local-timer-stop;
 				entry-latency-us = <100>;
 				exit-latency-us = <250>;
 				min-residency-us = <1900>;
-			};
-
-			mcusysoff: mcusysoff {
-				compatible = "arm,idle-state";
-				arm,psci-suspend-param = <0x01010002>;
-				local-timer-stop;
-				entry-latency-us = <300>;
-				exit-latency-us = <1200>;
-				min-residency-us = <2600>;
-			};
-
-			s2idle: s2idle {
-				compatible = "arm,idle-state";
-				arm,psci-suspend-param = <0x01010100>;
-				local-timer-stop;
-				entry-latency-us = <500>;
-				exit-latency-us = <1400>;
-				min-residency-us = <4294967295>;
 			};
 		};
 	};
@@ -205,7 +195,7 @@
 			clock-frequency = <13000000>;
 			clock-output-names = "clk13m";
 		};
-	
+
 		clk26m: clock-26m {
 			compatible = "fixed-clock";
 			#clock-cells = <0>;
@@ -233,12 +223,12 @@
 		};
 	};
 
-	timer: timer {	
+	timer: timer {
 		compatible = "arm,armv8-timer";
 		interrupt-parent = <&gic>;
 		interrupts = <GIC_PPI 13 IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_PPI 14 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_PPI 11 IRQ_TYPE_LEVEL_HIGH>,	
+			     <GIC_PPI 11 IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_PPI 10 IRQ_TYPE_LEVEL_HIGH>;
 		clock-frequency = <13000000>;
 	};
@@ -283,7 +273,6 @@
 			compatible = "mediatek,mt6833-infracfg-ao", "syscon";
 			reg = <0 0x10001000 0 0x1000>;
 			#clock-cells = <1>;
-			#reset-cells = <1>;
 		};
 
 		pericfg: pericfg@10003000 {
@@ -318,6 +307,19 @@
 
 				power-domain@1 {
 					reg = <MT6833_POWER_DOMAIN_CONN>;
+					mediatek,infracfg = <&infracfg_ao>;
+					#power-domain-cells = <0>;
+				};
+
+				power-domain@6 {
+					reg = <MT6833_POWER_DOMAIN_DISP>;
+					clocks = <&topckgen CLK_TOP_DISP_SEL>,
+						 <&mmsys CLK_MM_SMI_INFRA>,
+						 <&mmsys CLK_MM_SMI_COMMON>,
+						 <&mmsys CLK_MM_SMI_GALS>,
+						 <&mmsys CLK_MM_SMI_IOMMU>;
+					clock-names = "disp", "disp-0", "disp-1",
+						      "disp-2", "disp-3";
 					mediatek,infracfg = <&infracfg_ao>;
 					#power-domain-cells = <0>;
 				};
@@ -360,27 +362,21 @@
 			};
 		};
 
-		pio: pinctrl {
+		pio: pinctrl@10005000 {
 			compatible = "mediatek,mt6833-pinctrl";
-			reg =  <0 0x10005000 0 0x1000>,
-			       <0 0x11e60000 0 0x1000>,
-			       <0 0x11d10000 0 0x1000>,
-			       <0 0x11d40000 0 0x1000>,
-			       <0 0x11e20000 0 0x1000>,
-			       <0 0x11ea0000 0 0x1000>,
-			       <0 0x11c30000 0 0x1000>,
-			       <0 0x1000b000 0 0x1000>;
-			reg-names = "gpio",
-			            "iocfg_bl",
-				    "iocfg_bm",
-				    "iocfg_br",
-				    "iocfg_lm",
-				    "iocfg_rt",
-				    "iocfg_rb",
-				    "eint";
+			reg = <0 0x10005000 0 0x1000>,
+			      <0 0x11e60000 0 0x1000>,
+			      <0 0x11d10000 0 0x1000>,
+			      <0 0x11d40000 0 0x1000>,
+			      <0 0x11e20000 0 0x1000>,
+			      <0 0x11ea0000 0 0x1000>,
+			      <0 0x11c30000 0 0x1000>,
+			      <0 0x1000b000 0 0x1000>;
+			reg-names = "gpio", "iocfg_bl", "iocfg_bm", "iocfg_br",
+				    "iocfg_lm", "iocfg_rt", "iocfg_rb", "eint";
 			gpio-controller;
 			#gpio-cells = <2>;
-			gpio-ranges = <&pio 0 0 201>;
+			gpio-ranges = <&pio 0 0 210>;
 			interrupt-controller;
 			#interrupt-cells = <2>;
 			interrupts = <GIC_SPI 212 IRQ_TYPE_LEVEL_HIGH>;
@@ -392,16 +388,16 @@
 		};
 
 		pwrap: pwrap@10026000 {
- 			compatible = "mediatek,mt6833-pwrap";
- 			reg = <0 0x10026000 0 0x1000>;
- 			reg-names = "pwrap";
- 			interrupts = <GIC_SPI 220 IRQ_TYPE_LEVEL_HIGH>;
+			compatible = "mediatek,mt6833-pwrap";
+			reg = <0 0x10026000 0 0x1000>;
+			reg-names = "pwrap";
+			interrupts = <GIC_SPI 220 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&infracfg_ao CLK_IFRAO_PMIC_AP>,
 				 <&infracfg_ao CLK_IFRAO_PMIC_TMR>;
- 			clock-names = "spi", "wrap";
- 			status = "disabled";	
- 		};
- 
+			clock-names = "spi", "wrap";
+			status = "disabled";
+		};
+
 		keypad: keypad@10010000 {
 			compatible = "mediatek,mt6833-keypad", "mediatek,mt6779-keypad";
 			reg = <0 0x10010000 0 0x1000>;
@@ -410,6 +406,14 @@
 			clocks = <&clk26m>;
 			clock-names = "kpd";
 			status = "disabled";
+		};
+
+		systimer: timer@10017000 {
+			compatible = "mediatek,mt6833-timer",
+				     "mediatek,mt6765-timer";
+			reg = <0 0x10017000 0 0x1000>;
+			interrupts = <GIC_SPI 233 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clk13m>;
 		};
 
 		infracfg_pdn: syscon@10215000 {
@@ -425,16 +429,6 @@
 			interrupt-controller;
 			reg = <0 0xc000000 0 0x40000>, /* GICD */
 			      <0 0xc040000 0 0x200000>; /* GICR */
-
-			/* ppi-partitions {
-				ppi_cluster0: interrupt-partition-0 {
-					affinity = <&cpu0 &cpu1 &cpu2 &cpu3 &cpu4 &cpu5>;
-				};
-
-				ppi_cluster1: interrupt-partition-1 {
-					affinity = <&cpu6 &cpu7>;
-				};
-			};*/
 		};
 
 		sysirq: intpol-controller@c53a650 {
@@ -448,18 +442,18 @@
 		uart0: serial@11002000 {
 			compatible = "mediatek,mt6833-uart", "mediatek,mt6577-uart";
 			reg = <0 0x11002000 0 0x1000>;
-			interrupts = <GIC_SPI 109 IRQ_TYPE_LEVEL_LOW>;
-				clocks = <&clk26m>, <&clk26m>;
-				clock-names = "baud", "bus";
+			interrupts = <GIC_SPI 109 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clk26m>, <&infracfg_ao CLK_IFRAO_UART0>;
+			clock-names = "baud", "bus";
 			status = "disabled";
 		};
 
 		uart1: serial@11003000 {
 			compatible = "mediatek,mt6833-uart", "mediatek,mt6577-uart";
 			reg = <0 0x11003000 0 0x1000>;
-			interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_LOW>;
-				clocks = <&clk26m>, <&infracfg_ao CLK_IFRAO_UART1>;
-				clock-names = "baud", "bus";
+			interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clk26m>, <&infracfg_ao CLK_IFRAO_UART1>;
+			clock-names = "baud", "bus";
 			status = "disabled";
 		};
 
@@ -614,28 +608,26 @@
 
 		mmc0: mmc@11230000 {
 			compatible = "mediatek,mt6833-mmc",
-			             "mediatek,mt8183-mmc";
+				     "mediatek,mt8183-mmc";
 			reg = <0 0x11230000 0 0x10000>,
 			      <0 0x11f50000 0 0x1000>;
 			interrupts = <GIC_SPI 99 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&clk26m>, <&clk26m>, <&clk26m>;
-				/* <&topckgen CLK_TOP_MSDC50_0_SEL>,
-			           <&infracfg_ao CLK_IFRAO_MSDC0>,
-			           <&infracfg_ao CLK_IFRAO_MSDC0_SRC>, */
+			clocks = <&topckgen CLK_TOP_MSDC50_0_SEL>,
+				 <&infracfg_ao CLK_IFRAO_MSDC0>,
+				 <&infracfg_ao CLK_IFRAO_MSDC0_SRC>;
 			clock-names = "source", "hclk", "source_cg";
 			status = "disabled";
 		};
 
 		mmc1: mmc@11240000 {
 			compatible = "mediatek,mt6833-mmc",
-			             "mediatek,mt8183-mmc";
+				     "mediatek,mt8183-mmc";
 			reg = <0 0x11240000 0 0x1000>,
-			      <0 0x11ef0000 0 0x1000>;
+			      <0 0x11c70000 0 0x1000>;
 			interrupts = <GIC_SPI 103 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&clk26m>, <&clk26m>, <&clk26m>;
-				/* <&topckgen CLK_TOP_MSDC30_1_SEL>,
-			           <&infracfg_ao CLK_IFRAO_MSDC1>,
-				   <&infracfg_ao CLK_IFRAO_MSDC1_SRC>; */
+			clocks = <&topckgen CLK_TOP_MSDC30_1_SEL>,
+				 <&infracfg_ao CLK_IFRAO_MSDC1>,
+				 <&infracfg_ao CLK_IFRAO_MSDC1_SRC>;
 			clock-names = "source", "hclk", "source_cg";
 			status = "disabled";
 		};
@@ -670,7 +662,6 @@
 			clocks = <&infracfg_ao CLK_IFRAO_UFS>;
 			clock-names = "ufs";
 			freq-table-hz = <0 0>;
-			vcc-supply = <&mt6359_vufs_ldo_reg>;
 			status = "disabled";
 		};
 
@@ -788,6 +779,7 @@
 			reg = <0 0x14001000 0 0x1000>;
 			interrupts = <GIC_SPI 253 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_DISP_MUTEX0>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 		};
 
 		ovl0: ovl@14005000 {
@@ -796,6 +788,7 @@
 			reg = <0 0x14005000 0 0x1000>;
 			interrupts = <GIC_SPI 255 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_DISP_OVL0>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 		};
 
 		ovl_2l0: ovl@14006000 {
@@ -804,6 +797,7 @@
 			reg = <0 0x14006000 0 0x1000>;
 			interrupts = <GIC_SPI 256 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_DISP_OVL0_2L>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 		};
 
 		rdma0: rdma@14007000 {
@@ -812,6 +806,7 @@
 			reg = <0 0x14007000 0 0x1000>;
 			interrupts = <GIC_SPI 257 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_DISP_RDMA0>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 			mediatek,rdma-fifo-size = <35840>;
 		};
 
@@ -821,6 +816,7 @@
 			reg = <0 0x14009000 0 0x1000>;
 			interrupts = <GIC_SPI 259 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_DISP_COLOR0>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 		};
 
 		ccorr0: ccorr@1400b000 {
@@ -829,6 +825,7 @@
 			reg = <0 0x1400b000 0 0x1000>;
 			interrupts = <GIC_SPI 260 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_DISP_CCORR0>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 		};
 
 		aal0: aal@1400c000 {
@@ -837,6 +834,7 @@
 			reg = <0 0x1400c000 0 0x1000>;
 			interrupts = <GIC_SPI 262 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_DISP_AAL0>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 		};
 
 		gamma0: gamma@1400d000 {
@@ -845,6 +843,7 @@
 			reg = <0 0x1400d000 0 0x1000>;
 			interrupts = <GIC_SPI 263 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_DISP_GAMMA0>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 		};
 
 		postmask0: postmask@1400e000 {
@@ -871,6 +870,7 @@
 				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>,
 				 <&mipi_tx0>;
 			clock-names = "engine", "digital", "hs";
+			power-domains = <&spm MT6833_POWER_DOMAIN_DISP>;
 			phys = <&mipi_tx0>;
 			phy-names = "dphy";
 			resets = <&mmsys MT8186_MMSYS_SW0_RST_B_DISP_DSI0>;
@@ -912,4 +912,3 @@
 		};
 	};
 };
-

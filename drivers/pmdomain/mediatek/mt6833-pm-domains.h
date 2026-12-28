@@ -18,6 +18,16 @@
 			  BUS_PROT_INVERTED | BUS_PROT_REG_UPDATE |	\
 			  BUS_PROT_IGNORE_CLR_ACK)
 
+#define MT6833_TOP_AXI_PROT_EN_MM_DISP		(BIT(0) | BIT(2) |	\
+						 BIT(10) | BIT(12) |	\
+						 BIT(16) | BIT(24) |	\
+						 BIT(26))
+#define MT6833_TOP_AXI_PROT_EN_MM_DISP_2ND	(BIT(1) | BIT(3) |	\
+						 BIT(17) | BIT(25) |	\
+						 BIT(27))
+#define MT6833_TOP_AXI_PROT_EN_MM_2_DISP	BIT(8)
+#define MT6833_TOP_AXI_PROT_EN_MM_2_DISP_2ND	BIT(9)
+
 static enum scpsys_bus_prot_block scpsys_bus_prot_blocks_mt6833[] = {
 	BUS_PROT_BLOCK_INFRA,
 };
@@ -123,6 +133,37 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6833[] = {
 		.sram_pdn_bits = BIT(8),
 		.sram_pdn_ack_bits = BIT(12),
 		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
+	},
+	[MT6833_POWER_DOMAIN_DISP] = {
+		.name = "disp",
+		.sta_mask = BIT(21),
+		.ctl_offs = 0x0354,
+		.pwr_sta_offs = 0x016c,
+		.pwr_sta2nd_offs = 0x0170,
+		.sram_pdn_bits = BIT(8),
+		.sram_pdn_ack_bits = BIT(12),
+		.bp_cfg = {
+			BUS_PROT_WR_IGN(INFRA, MT6833_TOP_AXI_PROT_EN_MM_DISP,
+					MT8192_TOP_AXI_PROT_EN_MM_SET,
+					MT8192_TOP_AXI_PROT_EN_MM_CLR,
+					MT8192_TOP_AXI_PROT_EN_MM_STA1),
+			BUS_PROT_WR_IGN(INFRA, MT6833_TOP_AXI_PROT_EN_MM_2_DISP,
+					MT8192_TOP_AXI_PROT_EN_MM_2_SET,
+					MT8192_TOP_AXI_PROT_EN_MM_2_CLR,
+					MT8192_TOP_AXI_PROT_EN_MM_2_STA1),
+			BUS_PROT_WR_IGN(INFRA, MT8192_TOP_AXI_PROT_EN_DISP,
+					MT8192_TOP_AXI_PROT_EN_SET,
+					MT8192_TOP_AXI_PROT_EN_CLR,
+					MT8192_TOP_AXI_PROT_EN_STA1),
+			BUS_PROT_WR_IGN(INFRA, MT6833_TOP_AXI_PROT_EN_MM_DISP_2ND,
+					MT8192_TOP_AXI_PROT_EN_MM_SET,
+					MT8192_TOP_AXI_PROT_EN_MM_CLR,
+					MT8192_TOP_AXI_PROT_EN_MM_STA1),
+			BUS_PROT_WR_IGN(INFRA, MT6833_TOP_AXI_PROT_EN_MM_2_DISP_2ND,
+					MT8192_TOP_AXI_PROT_EN_MM_2_SET,
+					MT8192_TOP_AXI_PROT_EN_MM_2_CLR,
+					MT8192_TOP_AXI_PROT_EN_MM_2_STA1),
+		},
 	},
 };
 

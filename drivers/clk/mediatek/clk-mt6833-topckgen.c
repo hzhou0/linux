@@ -3,14 +3,8 @@
  * Copyright (c) 2020 MediaTek Inc.
  */
 
-#include <linux/clk.h>
-#include <linux/delay.h>
-#include <linux/mfd/syscon.h>
-#include <linux/of.h>
-#include <linux/of_address.h>
-#include <linux/of_device.h>
+#include <linux/clk-provider.h>
 #include <linux/platform_device.h>
-#include <linux/slab.h>
 
 #include "clk-mtk.h"
 #include "clk-mux.h"
@@ -25,7 +19,7 @@
 
 #define CLK_CFG_UPDATE		0x04
 #define CLK_CFG_UPDATE1		0x08
-#define CLK_CFG_UPDATE2		0x012
+#define CLK_CFG_UPDATE2		0x00c
 #define CLK_CFG_0		0x010
 #define CLK_CFG_0_SET		0x014
 #define CLK_CFG_0_CLR		0x018
@@ -920,28 +914,35 @@ static const char * const apll_i2s9_mck_parents[] = {
 	"aud_2_sel"
 };
 
+/* axi, spm and bus_aximem feed the main bus, the SPM and the memory bus. */
 static const struct mtk_mux top_muxes[] = {
 	/* CLK_CFG_0 */
-	MUX_CLR_SET_UPD(CLK_TOP_AXI_SEL, "axi_sel",
+	GATE_CLR_SET_UPD_FLAGS(CLK_TOP_AXI_SEL, "axi_sel",
 		axi_parents, CLK_CFG_0, CLK_CFG_0_SET,
-		CLK_CFG_0_CLR, 0, 3,
+		CLK_CFG_0_CLR, 0, 3, 0,
 		CLK_CFG_UPDATE,
-		TOP_MUX_AXI_SHIFT),
-	MUX_CLR_SET_UPD(CLK_TOP_SPM_SEL, "spm_sel",
+		TOP_MUX_AXI_SHIFT,
+		CLK_IS_CRITICAL | CLK_SET_RATE_PARENT,
+		mtk_mux_clr_set_upd_ops),
+	GATE_CLR_SET_UPD_FLAGS(CLK_TOP_SPM_SEL, "spm_sel",
 		spm_parents, CLK_CFG_0, CLK_CFG_0_SET,
-		CLK_CFG_0_CLR, 8, 2,
+		CLK_CFG_0_CLR, 8, 2, 0,
 		CLK_CFG_UPDATE,
-		TOP_MUX_SPM_SHIFT),
+		TOP_MUX_SPM_SHIFT,
+		CLK_IS_CRITICAL | CLK_SET_RATE_PARENT,
+		mtk_mux_clr_set_upd_ops),
 	MUX_GATE_CLR_SET_UPD(CLK_TOP_SCP_SEL, "scp_sel",
 		scp_parents, CLK_CFG_0, CLK_CFG_0_SET,
 		CLK_CFG_0_CLR, 16, 3,
 		23, CLK_CFG_UPDATE,
 		TOP_MUX_SCP_SHIFT),
-	MUX_CLR_SET_UPD(CLK_TOP_BUS_AXIMEM_SEL, "bus_aximem_sel",
+	GATE_CLR_SET_UPD_FLAGS(CLK_TOP_BUS_AXIMEM_SEL, "bus_aximem_sel",
 		bus_aximem_parents, CLK_CFG_0, CLK_CFG_0_SET,
-		CLK_CFG_0_CLR, 24, 3,
+		CLK_CFG_0_CLR, 24, 3, 0,
 		CLK_CFG_UPDATE,
-		TOP_MUX_BUS_AXIMEM_SHIFT),
+		TOP_MUX_BUS_AXIMEM_SHIFT,
+		CLK_IS_CRITICAL | CLK_SET_RATE_PARENT,
+		mtk_mux_clr_set_upd_ops),
 	/* CLK_CFG_1 */
 	MUX_GATE_CLR_SET_UPD(CLK_TOP_DISP_SEL, "disp_sel",
 		disp_parents, CLK_CFG_1, CLK_CFG_1_SET,

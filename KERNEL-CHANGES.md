@@ -1,0 +1,110 @@
+# Kernel changes against v7.4
+
+Everything this branch (`camellia-7.4`) adds to or changes in Linux v7.4, for the
+Xiaomi Redmi Note 10 5G (camellia, MediaTek MT6833). Update this file in the same
+commit as the change it describes. To list the files:
+
+    git diff v7.4 --stat -- . ':!drivers/misc/mediatek'
+
+Why each change was made is in the commit messages.
+
+## Changed mainline files
+
+These can conflict when moving to a newer kernel.
+
+### Fixes and new features
+
+| File | Change | Can go when |
+|---|---|---|
+| `drivers/gpu/drm/mediatek/mtk_dsi.c` | C-PHY support: lane rate, signal timing and blanking. Used if the PHY has `phy-type = <PHY_TYPE_CPHY>` | mainline supports C-PHY here |
+| `drivers/usb/typec/tcpm/tcpci_mt6360.c` | Turns on the alert interrupts at the end of init, so cables are noticed | upstream has its own fix |
+| `drivers/usb/musb/musb_core.c`, `musb_gadget.c`, `musb_gadget.h` | Two backports by Elvira Khabirova: no lost USB packets, no stuck endpoints | we move to v7.5, which should have them |
+
+### MT6833 entries
+
+Data for our chip in drivers that already support similar ones. Other chips
+behave as before.
+
+| File | Entry |
+|---|---|
+| `drivers/gpu/drm/mediatek/mtk_drm_drv.c` | Order of the display blocks |
+| `drivers/gpu/drm/panfrost/panfrost_drv.c` | Mali-G57 with two power domains |
+| `drivers/phy/mediatek/phy-mtk-mipi-dsi.c`, `phy-mtk-mipi-dsi.h` | Display transmitter |
+| `drivers/phy/mediatek/phy-mtk-tphy.c` | USB PHY. Adds `avalid_from_mode`, because this PHY can't sense VBUS |
+| `drivers/pmdomain/mediatek/mtk-pm-domains.c` | Power domains |
+| `drivers/soc/mediatek/mtk-mmsys.c` | Display routing, clocks and resets |
+| `drivers/soc/mediatek/mtk-pmic-wrap.c` | Registers for talking to the MT6359 PMIC |
+| `sound/soc/mediatek/mt8192/mt8192-afe-pcm.c` | Audio. 32-bit memory interfaces and the audio reset become per-chip data, as MT6833 uses neither |
+
+### Build files
+
+One or a few lines each, to build the new files below.
+
+- `arch/arm64/boot/dts/mediatek/Makefile`
+- `drivers/misc/Kconfig`, `Makefile`
+- `drivers/phy/mediatek/Makefile`
+- `sound/soc/mediatek/mt8192/Makefile`, `sound/soc/mediatek/Kconfig`
+- `Kconfig` and `Makefile` in `drivers/clk/mediatek`, `drivers/gpu/drm/panel`,
+  `drivers/iio/accel`, `drivers/input/touchscreen`, `drivers/pinctrl/mediatek`,
+  `drivers/power/supply`, `drivers/video/backlight` and `sound/soc/codecs`
+
+## New files
+
+### Device tree and config
+
+| File | Purpose |
+|---|---|
+| `arch/arm64/boot/dts/mediatek/mt6833.dtsi` | The MT6833 chip |
+| `arch/arm64/boot/dts/mediatek/mt6833-xiaomi-camellia.dts` | The phone: what is connected, supplies, pins, reserved memory |
+| `arch/arm64/configs/camellia_deepin_defconfig` | Base config. The main repo's `nura/kernel.config` adds to it |
+| `include/dt-bindings/clock/mediatek,mt6833-clk.h` | Clock numbers |
+| `include/dt-bindings/pinctrl/mediatek,mt6833-pinfunc.h` | Pin functions |
+| `include/dt-bindings/power/mediatek,mt6833-power.h` | Power domain numbers |
+
+### Chip
+
+| File | Purpose |
+|---|---|
+| `drivers/clk/mediatek/clk-mt6833-apmixed.c` | PLLs |
+| `drivers/clk/mediatek/clk-mt6833-topckgen.c` | Main clock muxes and dividers |
+| `drivers/clk/mediatek/clk-mt6833-infra.c` | Bus and peripheral clocks |
+| `drivers/clk/mediatek/clk-mt6833-audsys.c` | Audio clocks |
+| `drivers/clk/mediatek/clk-mt6833-imp_iic_wrap.c` | I2C clocks |
+| `drivers/clk/mediatek/clk-mt6833-mfgcfg.c` | GPU clock |
+| `drivers/clk/mediatek/clk-mt6833-mm.c` | Display clocks |
+| `drivers/pinctrl/mediatek/pinctrl-mt6833.c`, `pinctrl-mtk-mt6833.h` | Pins |
+| `drivers/pmdomain/mediatek/mt6833-pm-domains.h` | Power domains: audio, wireless, GPU, display |
+| `drivers/soc/mediatek/mt6833-mmsys.h` | Display routing table |
+| `drivers/phy/mediatek/phy-mtk-mipi-dsi-mt6833.c` | Display transmitter, C-PHY only |
+
+The clock drivers are by Akari Tsuyukusa and the pin driver by evilMyQueen, both
+from the [MT6833-Mainline](https://github.com/MT6833-Mainline/linux-mt6833) tree.
+
+### Phone
+
+| File | Purpose |
+|---|---|
+| `drivers/gpu/drm/panel/panel-tianma-ft8722.c` | Screen, 1080x2400 at 60 and 90 Hz |
+| `drivers/input/touchscreen/ft8722.c` | Touch. Loads the chip's firmware at each start |
+| `drivers/video/backlight/ktd3137-camellia.c` | Backlight |
+| `drivers/iio/accel/icm40607.c` | Accelerometer |
+| `drivers/power/supply/mt6359-fuel-gauge.c` | Battery level |
+| `sound/soc/codecs/fs1815.c` | Speaker amplifier |
+| `sound/soc/mediatek/mt8192/mt6833-mt6359.c` | Sound card |
+
+### Vendor Wi-Fi and Bluetooth
+
+`drivers/misc/mediatek/connectivity/` is MediaTek's driver from a Samsung Galaxy
+A22 5G release, adapted to newer kernels. It is most of the added code, and
+should be replaced one day.
+
+| Folder | Purpose |
+|---|---|
+| `common/` | Starts the wireless chip and loads its firmware |
+| `btif/` | Link to the chip for Bluetooth and control |
+| `bt/` | Bluetooth |
+| `wlan/` | Wi-Fi |
+| `compat/` | Stand-ins for vendor kernel headers |
+| `firmware/`, `tools/` | Settings and start-up scripts |
+
+`A22X-CHANGES.md` there lists the earlier changes to it.

@@ -387,23 +387,11 @@ config COMMON_CLK_MT6833_AUDIO
 	help
 	  This driver supports MediaTek MT6833 audio clocks.
 
-config COMMON_CLK_MT6833_IMP_IIC_WRAP_N
-	tristate "Clock driver for MediaTek MT6833 imp_iic_wrap_n"
+config COMMON_CLK_MT6833_IMP_IIC_WRAP
+	tristate "Clock driver for MediaTek MT6833 imp_iic_wrap"
 	depends on COMMON_CLK_MT6833
 	help
-	  This driver supports MediaTek MT6833 imp_iic_wrap_n clocks.
-
-config COMMON_CLK_MT6833_IMP_IIC_WRAP_W
-	tristate "Clock driver for MediaTek MT6833 imp_iic_wrap_w"
-	depends on COMMON_CLK_MT6833
-	help
-	  This driver supports MediaTek MT6833 imp_iic_wrap_w clocks.
-
-config COMMON_CLK_MT6833_IMP_IIC_WRAP_WS
-	tristate "Clock driver for MediaTek MT6833 imp_iic_wrap_ws"
-	depends on COMMON_CLK_MT6833
-	help
-	  This driver supports MediaTek MT6833 imp_iic_wrap_ws clocks.
+	  This driver supports MediaTek MT6833 imp_iic_wrap clocks.
 
 config COMMON_CLK_MT6833_MFGSYS
 	tristate "Clock driver for MediaTek MT6833 mfgsys"

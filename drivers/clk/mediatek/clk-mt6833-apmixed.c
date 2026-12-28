@@ -3,14 +3,9 @@
  * Copyright (c) 2020 MediaTek Inc.
  */
 
-#include <linux/clk.h>
-#include <linux/delay.h>
-#include <linux/mfd/syscon.h>
-#include <linux/of.h>
-#include <linux/of_address.h>
-#include <linux/of_device.h>
+#include <linux/clk-provider.h>
+#include <linux/module.h>
 #include <linux/platform_device.h>
-#include <linux/slab.h>
 
 #include "clk-mtk.h"
 #include "clk-pll.h"
@@ -179,18 +174,9 @@ static const struct mtk_pll_data plls[] = {
 
 static int clk_mt6833_apmixed_probe(struct platform_device *pdev)
 {
+	struct device_node *node = pdev->dev.of_node;
 	struct clk_hw_onecell_data *clk_data;
 	int r;
-	struct device_node *node = pdev->dev.of_node;
-
-	void __iomem *base;
-	struct resource *res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
-
-	base = devm_ioremap_resource(&pdev->dev, res);
-	if (IS_ERR(base)) {
-		pr_notice("%s(): ioremap failed\n", __func__);
-		return PTR_ERR(base);
-	}
 
 	clk_data = mtk_devm_alloc_clk_data(&pdev->dev, CLK_APMIXED_NR_CLK);
 	if (!clk_data)
@@ -201,7 +187,6 @@ static int clk_mt6833_apmixed_probe(struct platform_device *pdev)
 		return r;
 
 	r = of_clk_add_hw_provider(node, of_clk_hw_onecell_get, clk_data);
-
 	if (r) {
 		mtk_clk_unregister_plls(plls, ARRAY_SIZE(plls), clk_data);
 		return dev_err_probe(&pdev->dev, r,
@@ -227,13 +212,13 @@ static const struct of_device_id of_match_clk_mt6833_apmixedsys[] = {
 		/* sentinel */
 	}
 };
+MODULE_DEVICE_TABLE(of, of_match_clk_mt6833_apmixedsys);
 
 static struct platform_driver clk_mt6833_apmixed_drv = {
 	.probe = clk_mt6833_apmixed_probe,
 	.remove = clk_mt6833_apmixed_remove,
 	.driver = {
 		.name = "clk-mt6833-apmixedsys",
-		.owner = THIS_MODULE,
 		.of_match_table = of_match_clk_mt6833_apmixedsys,
 	},
 };

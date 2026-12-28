@@ -31,32 +31,14 @@ static const struct mtk_gate_regs audsys2_cg_regs = {
 	.sta_ofs = 0x8,
 };
 
-#define GATE_AUDSYS0(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &audsys0_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
-	}
+#define GATE_AUDSYS0(_id, _name, _parent, _shift)			\
+	GATE_MTK(_id, _name, _parent, &audsys0_cg_regs, _shift, &mtk_clk_gate_ops_no_setclr)
 
-#define GATE_AUDSYS1(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &audsys1_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
-	}
+#define GATE_AUDSYS1(_id, _name, _parent, _shift)			\
+	GATE_MTK(_id, _name, _parent, &audsys1_cg_regs, _shift, &mtk_clk_gate_ops_no_setclr)
 
-#define GATE_AUDSYS2(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &audsys2_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
-	}
+#define GATE_AUDSYS2(_id, _name, _parent, _shift)			\
+	GATE_MTK(_id, _name, _parent, &audsys2_cg_regs, _shift, &mtk_clk_gate_ops_no_setclr)
 
 static const struct mtk_gate audsys_clks[] = {
 	/* AUDSYS0 */

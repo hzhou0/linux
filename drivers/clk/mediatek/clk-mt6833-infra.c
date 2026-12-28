@@ -3,31 +3,13 @@
  * Copyright (c) 2020 MediaTek Inc.
  */
 
-#include <linux/clk.h>
-#include <linux/delay.h>
-#include <linux/mfd/syscon.h>
-#include <linux/of.h>
-#include <linux/of_address.h>
-#include <linux/of_device.h>
+#include <linux/clk-provider.h>
 #include <linux/platform_device.h>
-#include <linux/slab.h>
 
 #include "clk-mtk.h"
 #include "clk-gate.h"
 
 #include <dt-bindings/clock/mediatek,mt6833-clk.h>
-
-static const struct mtk_gate_regs ifrao0_cg_regs = {
-	.set_ofs = 0x70,
-	.clr_ofs = 0x70,
-	.sta_ofs = 0x70,
-};
-
-static const struct mtk_gate_regs ifrao1_cg_regs = {
-	.set_ofs = 0x74,
-	.clr_ofs = 0x74,
-	.sta_ofs = 0x74,
-};
 
 static const struct mtk_gate_regs ifrao2_cg_regs = {
 	.set_ofs = 0x80,
@@ -65,81 +47,34 @@ static const struct mtk_gate_regs ifrao7_cg_regs = {
 	.sta_ofs = 0xe8,
 };
 
-#define GATE_IFRAO0(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &ifrao0_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
-	}
+#define GATE_IFRAO2(_id, _name, _parent, _shift)			\
+	GATE_MTK(_id, _name, _parent, &ifrao2_cg_regs, _shift, &mtk_clk_gate_ops_setclr)
 
-#define GATE_IFRAO1(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &ifrao1_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_no_setclr,	\
-	}
+#define GATE_IFRAO3_FLAGS(_id, _name, _parent, _shift, _flags)		\
+	GATE_MTK_FLAGS(_id, _name, _parent, &ifrao3_cg_regs, _shift,	\
+		       &mtk_clk_gate_ops_setclr, _flags)
 
-#define GATE_IFRAO2(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &ifrao2_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_setclr,	\
-	}
+#define GATE_IFRAO3(_id, _name, _parent, _shift)			\
+	GATE_IFRAO3_FLAGS(_id, _name, _parent, _shift, 0)
 
-#define GATE_IFRAO3(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &ifrao3_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_setclr,	\
-	}
+#define GATE_IFRAO4(_id, _name, _parent, _shift)			\
+	GATE_MTK(_id, _name, _parent, &ifrao4_cg_regs, _shift, &mtk_clk_gate_ops_setclr)
 
-#define GATE_IFRAO4(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &ifrao4_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_setclr,	\
-	}
+#define GATE_IFRAO5(_id, _name, _parent, _shift)			\
+	GATE_MTK(_id, _name, _parent, &ifrao5_cg_regs, _shift, &mtk_clk_gate_ops_setclr)
 
-#define GATE_IFRAO5(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &ifrao5_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_setclr,	\
-	}
+#define GATE_IFRAO6(_id, _name, _parent, _shift)			\
+	GATE_MTK(_id, _name, _parent, &ifrao6_cg_regs, _shift, &mtk_clk_gate_ops_setclr)
 
-#define GATE_IFRAO6(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &ifrao6_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_setclr,	\
-	}
+#define GATE_IFRAO7_FLAGS(_id, _name, _parent, _shift, _flags)		\
+	GATE_MTK_FLAGS(_id, _name, _parent, &ifrao7_cg_regs, _shift,	\
+		       &mtk_clk_gate_ops_setclr, _flags)
 
-#define GATE_IFRAO7(_id, _name, _parent, _shift) {	\
-		.id = _id,				\
-		.name = _name,				\
-		.parent_name = _parent,			\
-		.regs = &ifrao7_cg_regs,		\
-		.shift = _shift,			\
-		.ops = &mtk_clk_gate_ops_setclr,	\
-	}
+#define GATE_IFRAO7(_id, _name, _parent, _shift)			\
+	GATE_IFRAO7_FLAGS(_id, _name, _parent, _shift, 0)
 
+/* The 133m and 66m bus clocks and ifrao_dapc must stay on. */
 static const struct mtk_gate ifrao_clks[] = {
-	/* IFRAO0 */
-	/* IFRAO1 */
 	/* IFRAO2 */
 	GATE_IFRAO2(CLK_IFRAO_PMIC_TMR, "ifrao_pmic_tmr", "fpwrap_ulposc_ck", 0),
 	GATE_IFRAO2(CLK_IFRAO_PMIC_AP, "ifrao_pmic_ap", "fpwrap_ulposc_ck", 1),
@@ -175,7 +110,7 @@ static const struct mtk_gate ifrao_clks[] = {
 	GATE_IFRAO3(CLK_IFRAO_MSDC0_AES, "ifrao_msdc0_aes_clk", "aes_msdcfde_ck", 17),
 	GATE_IFRAO3(CLK_IFRAO_PCIE_TL_96M, "ifrao_pcie_tl_96m", "axi_ck", 18),
 	GATE_IFRAO3(CLK_IFRAO_PCIE_PL_PCLK_250M, "ifrao_pcie_pl_p_250m", "axi_ck", 19),
-	GATE_IFRAO3(CLK_IFRAO_DEVICE_APC, "ifrao_dapc", "axi_ck", 20),
+	GATE_IFRAO3_FLAGS(CLK_IFRAO_DEVICE_APC, "ifrao_dapc", "axi_ck", 20, CLK_IS_CRITICAL),
 	GATE_IFRAO3(CLK_IFRAO_CCIF_AP, "ifrao_ccif_ap", "axi_ck", 23),
 	GATE_IFRAO3(CLK_IFRAO_AUDIO, "ifrao_audio", "axi_ck", 25),
 	GATE_IFRAO3(CLK_IFRAO_CCIF_MD, "ifrao_ccif_md", "axi_ck", 26),
@@ -218,11 +153,11 @@ static const struct mtk_gate ifrao_clks[] = {
 	/* IFRAO6 */
 	GATE_IFRAO6(CLK_IFRAO_AP_DMA, "ifrao_ap_dma", "apdma_pseudo", 31),
 	/* IFRAO7 */
-	GATE_IFRAO7(CLK_IFRAO_66M_PERI_BUS_MCLK_CK, "ifrao_66m_peri_mclk", "axi_ck", 2),
-	GATE_IFRAO7(CLK_IFRAO_INFRA_FREE_DCM_133M, "ifrao_infra_133m", "axi_ck", 3),
-	GATE_IFRAO7(CLK_IFRAO_INFRA_FREE_DCM_66M, "ifrao_infra_66m", "axi_ck", 4),
-	GATE_IFRAO7(CLK_IFRAO_PERU_BUS_DCM_133M, "ifrao_peru_bus_133m", "axi_ck", 5),
-	GATE_IFRAO7(CLK_IFRAO_PERU_BUS_DCM_66M, "ifrao_peru_bus_66m", "axi_ck", 6),
+	GATE_IFRAO7_FLAGS(CLK_IFRAO_66M_PERI_BUS_MCLK_CK, "ifrao_66m_peri_mclk", "axi_ck", 2, CLK_IS_CRITICAL),
+	GATE_IFRAO7_FLAGS(CLK_IFRAO_INFRA_FREE_DCM_133M, "ifrao_infra_133m", "axi_ck", 3, CLK_IS_CRITICAL),
+	GATE_IFRAO7_FLAGS(CLK_IFRAO_INFRA_FREE_DCM_66M, "ifrao_infra_66m", "axi_ck", 4, CLK_IS_CRITICAL),
+	GATE_IFRAO7_FLAGS(CLK_IFRAO_PERU_BUS_DCM_133M, "ifrao_peru_bus_133m", "axi_ck", 5, CLK_IS_CRITICAL),
+	GATE_IFRAO7_FLAGS(CLK_IFRAO_PERU_BUS_DCM_66M, "ifrao_peru_bus_66m", "axi_ck", 6, CLK_IS_CRITICAL),
 	GATE_IFRAO7(CLK_IFRAO_RG_FLASHIF_PERI_26M_CK, "ifrao_flash_26m", "f26m_ck", 30),
 	GATE_IFRAO7(CLK_IFRAO_RG_FLASHIF_SFLASH_CK, "ifrao_sflash_ck", "sflash_ck", 31),
 };

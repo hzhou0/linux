@@ -2,14 +2,16 @@
 /*
  * Copyright (C) 2020 MediaTek Inc.
  * Author: Light Hsieh <light.hsieh@mediatek.com>
- * 
- * Copyright (C) 2025 Ryo "evilMyQueen" Yamada <evilMyQueen@mainlining.org> 
+ *
+ * Copyright (C) 2025 Ryo "evilMyQueen" Yamada <evilMyQueen@mainlining.org>
  */
-#include "linux/module.h"
+
+#include <linux/module.h>
 #include "pinctrl-mtk-mt6833.h"
 #include "pinctrl-paris.h"
 
-/* MT6833 have multiple bases to program pin configuration listed as the below:
+/*
+ * MT6833 have multiple bases to program pin configuration listed as the below:
  * GPIO_BASE: 0x10005000
  * IOCFG_RB_BASE: 0x11C30000
  * IOCFG_BM_BASE: 0x11D10000
@@ -1143,6 +1145,45 @@ static const struct mtk_pin_field_calc mt6833_pin_drv_range[] = {
 	PIN_FIELD_BASE(200, 200, 6, 0x0010, 0x10, 9, 3),
 };
 
+static const struct mtk_pin_field_calc mt6833_pin_drv_adv_range[] = {
+	PIN_FIELD_BASE(49, 49, 3, 0x0020, 0x10, 0, 5),
+	PIN_FIELD_BASE(50, 50, 3, 0x0020, 0x10, 5, 5),
+	PIN_FIELD_BASE(51, 51, 3, 0x0020, 0x10, 10, 5),
+	PIN_FIELD_BASE(52, 52, 2, 0x0060, 0x10, 0, 5),
+	PIN_FIELD_BASE(53, 53, 3, 0x0020, 0x10, 15, 5),
+	PIN_FIELD_BASE(54, 54, 3, 0x0030, 0x10, 0, 5),
+	PIN_FIELD_BASE(55, 55, 3, 0x0020, 0x10, 20, 5),
+	PIN_FIELD_BASE(56, 56, 3, 0x0030, 0x10, 5, 5),
+	PIN_FIELD_BASE(57, 57, 3, 0x0020, 0x10, 25, 5),
+	PIN_FIELD_BASE(58, 58, 3, 0x0030, 0x10, 10, 5),
+	PIN_FIELD_BASE(59, 59, 2, 0x0060, 0x10, 5, 5),
+	PIN_FIELD_BASE(60, 60, 2, 0x0060, 0x10, 10, 5),
+	PIN_FIELD_BASE(97, 97, 5, 0x0050, 0x10, 0, 3),
+	PIN_FIELD_BASE(98, 98, 5, 0x0050, 0x10, 9, 3),
+	PIN_FIELD_BASE(99, 99, 2, 0x0070, 0x10, 9, 3),
+	PIN_FIELD_BASE(100, 100, 2, 0x0070, 0x10, 12, 3),
+	PIN_FIELD_BASE(101, 101, 2, 0x0060, 0x10, 15, 3),
+	PIN_FIELD_BASE(102, 102, 2, 0x0060, 0x10, 27, 3),
+	PIN_FIELD_BASE(103, 103, 6, 0x0040, 0x10, 0, 3),
+	PIN_FIELD_BASE(104, 104, 6, 0x0040, 0x10, 3, 3),
+	PIN_FIELD_BASE(105, 105, 2, 0x0060, 0x10, 18, 3),
+	PIN_FIELD_BASE(106, 106, 2, 0x0070, 0x10, 0, 3),
+	PIN_FIELD_BASE(107, 107, 5, 0x0050, 0x10, 3, 3),
+	PIN_FIELD_BASE(108, 108, 5, 0x0050, 0x10, 12, 3),
+	PIN_FIELD_BASE(109, 109, 4, 0x0030, 0x10, 0, 3),
+	PIN_FIELD_BASE(110, 110, 4, 0x0030, 0x10, 3, 3),
+	PIN_FIELD_BASE(111, 111, 5, 0x0050, 0x10, 6, 3),
+	PIN_FIELD_BASE(112, 112, 5, 0x0050, 0x10, 15, 3),
+	PIN_FIELD_BASE(113, 113, 2, 0x0060, 0x10, 21, 3),
+	PIN_FIELD_BASE(114, 114, 2, 0x0070, 0x10, 3, 3),
+	PIN_FIELD_BASE(115, 115, 5, 0x0050, 0x10, 18, 5),
+	PIN_FIELD_BASE(116, 116, 5, 0x0050, 0x10, 23, 5),
+	PIN_FIELD_BASE(117, 117, 5, 0x0060, 0x10, 0, 5),
+	PIN_FIELD_BASE(118, 118, 5, 0x0060, 0x10, 5, 5),
+	PIN_FIELD_BASE(141, 141, 2, 0x0060, 0x10, 24, 3),
+	PIN_FIELD_BASE(142, 142, 2, 0x0070, 0x10, 6, 3),
+};
+
 static const struct mtk_pin_field_calc mt6833_pin_rsel_range[] = {
 	PIN_FIELD_BASE(97, 97, 5, 0x0110, 0x10, 0, 3),
 	PIN_FIELD_BASE(98, 98, 5, 0x0110, 0x10, 9, 3),
@@ -1166,6 +1207,20 @@ static const struct mtk_pin_field_calc mt6833_pin_rsel_range[] = {
 	PIN_FIELD_BASE(142, 142, 2, 0x0170, 0x10, 21, 3),
 };
 
+static const unsigned int mt6833_pull_type[ARRAY_SIZE(mtk_pins_mt6833)] = {
+	[0 ... 64] = MTK_PULL_PU_PD_TYPE,
+	[65 ... 76] = MTK_PULL_PUPD_R1R0_TYPE,
+	[77 ... 78] = MTK_PULL_PU_PD_TYPE,
+	[79 ... 82] = MTK_PULL_PUPD_R1R0_TYPE,
+	[83 ... 96] = MTK_PULL_PU_PD_TYPE,
+	[97 ... 114] = MTK_PULL_PU_PD_RSEL_TYPE,
+	[115 ... 118] = MTK_PULL_PU_PD_TYPE,
+	[119 ... 130] = MTK_PULL_PUPD_R1R0_TYPE,
+	[131 ... 140] = MTK_PULL_PU_PD_TYPE,
+	[141 ... 142] = MTK_PULL_PU_PD_RSEL_TYPE,
+	[143 ... 200] = MTK_PULL_PU_PD_TYPE,
+};
+
 static const char * const mt6833_pinctrl_register_base_names[] = {
 	"gpio", "iocfg_bl", "iocfg_bm", "iocfg_br",
 	"iocfg_lm", "iocfg_rb", "iocfg_rt",
@@ -1176,8 +1231,8 @@ static const struct mtk_eint_hw mt6833_eint_hw = {
 	.ports     = 7,
 	.ap_num    = 121,
 	.db_cnt    = 32,
+	.db_time   = debounce_time_mt6765,
 };
-
 
 static const struct mtk_pin_reg_calc mt6833_reg_cals[PINCTRL_PIN_REG_MAX] = {
 	[PINCTRL_PIN_REG_MODE] = MTK_RANGE(mt6833_pin_mode_range),
@@ -1193,6 +1248,8 @@ static const struct mtk_pin_reg_calc mt6833_reg_cals[PINCTRL_PIN_REG_MAX] = {
 	[PINCTRL_PIN_REG_PUPD] = MTK_RANGE(mt6833_pin_pupd_range),
 	[PINCTRL_PIN_REG_R0] = MTK_RANGE(mt6833_pin_r0_range),
 	[PINCTRL_PIN_REG_R1] = MTK_RANGE(mt6833_pin_r1_range),
+	[PINCTRL_PIN_REG_DRV_ADV] = MTK_RANGE(mt6833_pin_drv_adv_range),
+	[PINCTRL_PIN_REG_RSEL] = MTK_RANGE(mt6833_pin_rsel_range),
 };
 
 static const struct mtk_pin_soc mt6833_data = {
@@ -1205,26 +1262,20 @@ static const struct mtk_pin_soc mt6833_data = {
 	.gpio_m = 0,
 	.base_names = mt6833_pinctrl_register_base_names,
 	.nbase_names = ARRAY_SIZE(mt6833_pinctrl_register_base_names),
+	.pull_type = mt6833_pull_type,
 	.bias_set_combo = mtk_pinconf_bias_set_combo,
 	.bias_get_combo = mtk_pinconf_bias_get_combo,
-	.drive_set = mtk_pinconf_drive_set_raw, // _direct_val,
-	.drive_get = mtk_pinconf_drive_get_raw, // _direct_val,
-	.adv_pull_get = mtk_pinconf_adv_pull_get,
-	.adv_pull_set = mtk_pinconf_adv_pull_set,
-	.adv_drive_get = mtk_pinconf_adv_drive_get,
-	.adv_drive_set = mtk_pinconf_adv_drive_set,
+	.drive_set = mtk_pinconf_drive_set_rev1,
+	.drive_get = mtk_pinconf_drive_get_rev1,
+	.adv_drive_get = mtk_pinconf_adv_drive_get_raw,
+	.adv_drive_set = mtk_pinconf_adv_drive_set_raw,
 };
 
 static const struct of_device_id mt6833_pinctrl_of_match[] = {
-	{ .compatible = "mediatek,mt6833-pinctrl", .data =
-	&mt6833_data },
+	{ .compatible = "mediatek,mt6833-pinctrl", .data = &mt6833_data },
 	{ }
 };
-
-/* static int mt6833_pinctrl_probe(struct platform_device *pdev)
-{
-	return mtk_paris_pinctrl_probe(pdev, &mt6833_data);
-} */
+MODULE_DEVICE_TABLE(of, mt6833_pinctrl_of_match);
 
 static struct platform_driver mt6833_pinctrl_driver = {
 	.driver = {
@@ -1241,4 +1292,5 @@ static int __init mt6833_pinctrl_init(void)
 }
 arch_initcall(mt6833_pinctrl_init);
 
-MODULE_DESCRIPTION("Mediatek MT6833 Pinctrl Driver");
+MODULE_DESCRIPTION("MediaTek MT6833 Pinctrl Driver");
+MODULE_LICENSE("GPL");
