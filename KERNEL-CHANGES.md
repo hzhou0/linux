@@ -29,6 +29,7 @@ behave as before.
 |---|---|
 | `drivers/gpu/drm/mediatek/mtk_drm_drv.c` | Order of the display blocks |
 | `drivers/gpu/drm/panfrost/panfrost_drv.c` | Mali-G57 with two power domains |
+| `drivers/memory/mtk-smi.c` | Bus priorities of the display, camera and video blocks |
 | `drivers/phy/mediatek/phy-mtk-mipi-dsi.c`, `phy-mtk-mipi-dsi.h` | Display transmitter |
 | `drivers/phy/mediatek/phy-mtk-tphy.c` | USB PHY. Adds `avalid_from_mode`, because this PHY can't sense VBUS |
 | `drivers/pmdomain/mediatek/mtk-pm-domains.c` | Power domains |
@@ -58,6 +59,7 @@ One or a few lines each, to build the new files below.
 | `arch/arm64/boot/dts/mediatek/mt6833-xiaomi-camellia.dts` | The phone: what is connected, supplies, pins, reserved memory |
 | `arch/arm64/configs/camellia_deepin_defconfig` | Base config. The main repo's `nura/kernel.config` adds to it |
 | `include/dt-bindings/clock/mediatek,mt6833-clk.h` | Clock numbers |
+| `include/dt-bindings/memory/mediatek,mt6833-memory-port.h` | IOMMU port numbers |
 | `include/dt-bindings/pinctrl/mediatek,mt6833-pinfunc.h` | Pin functions |
 | `include/dt-bindings/power/mediatek,mt6833-power.h` | Power domain numbers |
 
