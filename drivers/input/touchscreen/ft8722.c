@@ -18,6 +18,8 @@
 #include <linux/spi/spi.h>
 #include <linux/unaligned.h>
 
+#include <drm/drm_panel.h>
+
 #define FT8722_CONTACTS		10
 #define FT8722_FRAME_LEN	(2 + 6 * FT8722_CONTACTS)
 #define FT8722_SPI_HEADER	4
@@ -31,6 +33,8 @@ struct ft8722 {
 	struct gpio_desc *reset;
 	struct input_dev *input;
 	struct touchscreen_properties props;
+	struct drm_panel_follower follower;
+	int irq;
 	u8 *tx;
 	u8 *rx;
 };
@@ -254,6 +258,34 @@ static irqreturn_t ft8722_irq(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static int ft8722_panel_enabled(struct drm_panel_follower *follower)
+{
+	struct ft8722 *ts = container_of(follower, struct ft8722, follower);
+
+	enable_irq(ts->irq);
+
+	return 0;
+}
+
+/* The chip reports phantom touches while the panel is off. */
+static int ft8722_panel_disabling(struct drm_panel_follower *follower)
+{
+	struct ft8722 *ts = container_of(follower, struct ft8722, follower);
+
+	disable_irq(ts->irq);
+
+	/* Lift any fingers that are still down. */
+	input_mt_sync_frame(ts->input);
+	input_sync(ts->input);
+
+	return 0;
+}
+
+static const struct drm_panel_follower_funcs ft8722_follower_funcs = {
+	.panel_enabled = ft8722_panel_enabled,
+	.panel_disabling = ft8722_panel_disabling,
+};
+
 static int ft8722_probe(struct spi_device *spi)
 {
 	struct device *dev = &spi->dev;
@@ -261,7 +293,7 @@ static int ft8722_probe(struct spi_device *spi)
 	const char *filename;
 	struct ft8722 *ts;
 	struct gpio_desc *irq_gpio;
-	int irq, ret;
+	int ret;
 
 	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);
 	if (!ts)
@@ -280,9 +312,9 @@ static int ft8722_probe(struct spi_device *spi)
 	irq_gpio = devm_gpiod_get(dev, "irq", GPIOD_IN);
 	if (IS_ERR(irq_gpio))
 		return dev_err_probe(dev, PTR_ERR(irq_gpio), "IRQ GPIO missing\n");
-	irq = gpiod_to_irq(irq_gpio);
-	if (irq < 0)
-		return dev_err_probe(dev, irq, "cannot map IRQ GPIO\n");
+	ts->irq = gpiod_to_irq(irq_gpio);
+	if (ts->irq < 0)
+		return dev_err_probe(dev, ts->irq, "cannot map IRQ GPIO\n");
 
 	ret = device_property_read_string(dev, "firmware-name", &filename);
 	if (ret)
@@ -311,9 +343,23 @@ static int ft8722_probe(struct spi_device *spi)
 	if (ret)
 		return ret;
 
-	return devm_request_threaded_irq(dev, irq, NULL, ft8722_irq,
-					 IRQF_ONESHOT | IRQF_TRIGGER_FALLING,
-					 dev_name(dev), ts);
+	ret = devm_request_threaded_irq(dev, ts->irq, NULL, ft8722_irq,
+					IRQF_ONESHOT | IRQF_TRIGGER_FALLING |
+					IRQF_NO_AUTOEN, dev_name(dev), ts);
+	if (ret)
+		return ret;
+
+	if (!drm_is_panel_follower(dev)) {
+		enable_irq(ts->irq);
+		return 0;
+	}
+
+	ts->follower.funcs = &ft8722_follower_funcs;
+	ret = devm_drm_panel_add_follower(dev, &ts->follower);
+	if (ret)
+		return dev_err_probe(dev, ret, "cannot follow the panel\n");
+
+	return 0;
 }
 
 static const struct of_device_id ft8722_of_match[] = {

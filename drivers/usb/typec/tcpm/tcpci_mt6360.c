@@ -51,6 +51,10 @@ static inline int mt6360_tcpc_write16(struct regmap *regmap,
 
 static int mt6360_tcpc_init(struct tcpci *tcpci, struct tcpci_data *tdata)
 {
+	const u16 alert_mask = TCPC_ALERT_TX_SUCCESS | TCPC_ALERT_TX_DISCARDED |
+			       TCPC_ALERT_TX_FAILED | TCPC_ALERT_RX_HARD_RST |
+			       TCPC_ALERT_RX_STATUS | TCPC_ALERT_POWER_STATUS |
+			       TCPC_ALERT_CC_STATUS;
 	struct regmap *regmap = tdata->regmap;
 	int ret;
 
@@ -126,7 +130,12 @@ static int mt6360_tcpc_init(struct tcpci *tcpci, struct tcpci_data *tdata)
 		return ret;
 
 	/* Set shipping mode off, AUTOIDLE on */
-	return regmap_write(regmap, MT6360_REG_MODECTRL2, 0x7A);
+	ret = regmap_write(regmap, MT6360_REG_MODECTRL2, 0x7A);
+	if (ret)
+		return ret;
+
+	/* tcpci_init() leaves the alert mask to the driver */
+	return mt6360_tcpc_write16(regmap, TCPC_ALERT_MASK, alert_mask);
 }
 
 static irqreturn_t mt6360_irq(int irq, void *dev_id)

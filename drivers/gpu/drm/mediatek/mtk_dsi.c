@@ -15,6 +15,7 @@
 #include <linux/reset.h>
 #include <linux/units.h>
 
+#include <dt-bindings/phy/phy.h>
 #include <video/mipi_display.h>
 #include <video/videomode.h>
 
@@ -139,6 +140,9 @@
 #define CLK_HS_POST			GENMASK(15, 8)
 #define CLK_HS_EXIT			GENMASK(23, 16)
 
+#define DSI_CPHY_CON0		0x120
+#define CPHY_CON0_DEFAULT		0x012c0003
+
 /* DSI_VM_CMD_CON */
 #define VM_CMD_EN			BIT(0)
 #define TS_VFP_EN			BIT(5)
@@ -225,6 +229,7 @@ struct mtk_dsi {
 	int refcount;
 	bool enabled;
 	bool lanes_ready;
+	bool cphy;
 	u32 irq_data;
 	wait_queue_head_t irq_wait_queue;
 	const struct mtk_dsi_driver_data *driver_data;
@@ -245,6 +250,37 @@ static void mtk_dsi_mask(struct mtk_dsi *dsi, u32 offset, u32 mask, u32 data)
 	u32 temp = readl(dsi->regs + offset);
 
 	writel((temp & ~mask) | (data & mask), dsi->regs + offset);
+}
+
+/* A C-PHY lane sends 16 bits in 7 symbols */
+static u64 mtk_dsi_lane_rate(struct mtk_dsi *dsi, u64 pixelclock, u32 bpp)
+{
+	if (dsi->cphy)
+		return DIV_ROUND_UP_ULL(pixelclock * bpp * 7, dsi->lanes * 16);
+
+	return DIV_ROUND_UP_ULL(pixelclock * bpp, dsi->lanes);
+}
+
+static void mtk_dsi_cphy_timing(struct mtk_phy_timing *timing, u32 data_rate_mhz)
+{
+	u32 cycle_ns = 8000 / data_rate_mhz + 1;
+	u32 ui_ns = 1000 / data_rate_mhz + 1;
+
+	timing->lpx = 75 * data_rate_mhz / 7000 + 1;
+	timing->da_hs_prepare = 101 * (data_rate_mhz / 2) / 7000 + 1;
+	timing->da_hs_zero = 48;
+	timing->da_hs_trail = 32;
+
+	timing->ta_go = 4 * timing->lpx;
+	timing->ta_sure = 3 * timing->lpx / 2;
+	timing->ta_get = 5 * timing->lpx;
+	timing->da_hs_exit = 225 * (data_rate_mhz / 2) / 7000 + 1;
+
+	timing->clk_hs_prepare = 64 / cycle_ns;
+	timing->clk_hs_post = (96 + 52 * ui_ns) / cycle_ns;
+	timing->clk_hs_trail = 96 / cycle_ns + 1;
+	timing->clk_hs_zero = 400 / cycle_ns;
+	timing->clk_hs_exit = 2 * timing->lpx;
 }
 
 static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
@@ -270,6 +306,9 @@ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
 	timing->clk_hs_zero = timing->clk_hs_trail * 4;
 	timing->clk_hs_exit = 2 * timing->clk_hs_trail;
 
+	if (dsi->cphy)
+		mtk_dsi_cphy_timing(timing, data_rate_mhz);
+
 	timcon0 = FIELD_PREP(LPX, timing->lpx) |
 		  FIELD_PREP(HS_PREP, timing->da_hs_prepare) |
 		  FIELD_PREP(HS_ZERO, timing->da_hs_zero) |
@@ -280,7 +319,7 @@ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
 		  FIELD_PREP(TA_GET, timing->ta_get) |
 		  FIELD_PREP(DA_HS_EXIT, timing->da_hs_exit);
 
-	timcon2 = FIELD_PREP(DA_HS_SYNC, 1) |
+	timcon2 = FIELD_PREP(DA_HS_SYNC, dsi->cphy ? 6 : 1) |
 		  FIELD_PREP(CLK_ZERO, timing->clk_hs_zero) |
 		  FIELD_PREP(CLK_TRAIL, timing->clk_hs_trail);
 
@@ -292,6 +331,8 @@ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
 	writel(timcon1, dsi->regs + DSI_PHY_TIMECON1);
 	writel(timcon2, dsi->regs + DSI_PHY_TIMECON2);
 	writel(timcon3, dsi->regs + DSI_PHY_TIMECON3);
+	if (dsi->cphy)
+		writel(CPHY_CON0_DEFAULT, dsi->regs + DSI_CPHY_CON0);
 }
 
 static void mtk_dsi_enable(struct mtk_dsi *dsi)
@@ -569,6 +610,29 @@ static void mtk_dsi_config_vdo_timing_per_line_lp(struct mtk_dsi *dsi)
 	writel(horizontal_frontporch_byte, dsi->regs + DSI_HFP_WC);
 }
 
+static void mtk_dsi_config_vdo_timing_cphy(struct mtk_dsi *dsi)
+{
+	struct mtk_phy_timing *timing = &dsi->phy_timing;
+	struct videomode *vm = &dsi->vm;
+	u32 bpp = dsi->format == MIPI_DSI_FMT_RGB565 ? 2 : 3;
+	int hsa, hbp, hfp, hfp_min;
+
+	/* What is left of each period after the packet and lane overhead */
+	hsa = vm->hsync_len * bpp - 10 * dsi->lanes - 26;
+	hbp = vm->hback_porch * bpp - 12 * dsi->lanes - 26;
+	if (!(dsi->mode_flags & MIPI_DSI_MODE_VIDEO_SYNC_PULSE))
+		hbp += vm->hsync_len * bpp;
+	hfp = vm->hfront_porch * bpp - 10 * dsi->lanes - 24 -
+	      2 * dsi->lanes * (timing->lpx + timing->da_hs_prepare +
+				timing->da_hs_zero + timing->da_hs_exit + 4);
+	hfp_min = 2 * dsi->lanes * (timing->da_hs_trail + 1) -
+		  6 * dsi->lanes - 14;
+
+	writel(ALIGN(max(hsa, 4), 2), dsi->regs + DSI_HSA_WC);
+	writel(ALIGN(max(hbp, 4), 2), dsi->regs + DSI_HBP_WC);
+	writel(max(hfp, hfp_min), dsi->regs + DSI_HFP_WC);
+}
+
 static void mtk_dsi_config_vdo_timing(struct mtk_dsi *dsi)
 {
 	struct videomode *vm = &dsi->vm;
@@ -583,7 +647,9 @@ static void mtk_dsi_config_vdo_timing(struct mtk_dsi *dsi)
 			FIELD_PREP(DSI_WIDTH, vm->hactive),
 			dsi->regs + DSI_SIZE_CON);
 
-	if (dsi->driver_data->support_per_frame_lp)
+	if (dsi->cphy)
+		mtk_dsi_config_vdo_timing_cphy(dsi);
+	else if (dsi->driver_data->support_per_frame_lp)
 		mtk_dsi_config_vdo_timing_per_frame_lp(dsi);
 	else
 		mtk_dsi_config_vdo_timing_per_line_lp(dsi);
@@ -710,8 +776,7 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	}
 	bit_per_pixel = ret;
 
-	dsi->data_rate = DIV_ROUND_UP_ULL(dsi->vm.pixelclock * bit_per_pixel,
-					  dsi->lanes);
+	dsi->data_rate = mtk_dsi_lane_rate(dsi, dsi->vm.pixelclock, bit_per_pixel);
 
 	ret = clk_set_rate(dsi->hs_clk, dsi->data_rate);
 	if (ret < 0) {
@@ -887,7 +952,7 @@ mtk_dsi_bridge_mode_valid(struct drm_bridge *bridge,
 	if (bpp < 0)
 		return MODE_ERROR;
 
-	if (mode->clock * bpp / dsi->lanes > 1500000)
+	if (mtk_dsi_lane_rate(dsi, mode->clock, bpp) > 1500000)
 		return MODE_CLOCK_HIGH;
 
 	return MODE_OK;
@@ -1214,6 +1279,7 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	struct mtk_dsi *dsi;
 	struct device *dev = &pdev->dev;
 	int irq_num;
+	u32 phy_type;
 	int ret;
 
 	dsi = devm_drm_bridge_alloc(dev, struct mtk_dsi, bridge,
@@ -1245,6 +1311,9 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	dsi->phy = devm_phy_get(dev, "dphy");
 	if (IS_ERR(dsi->phy))
 		return dev_err_probe(dev, PTR_ERR(dsi->phy), "Failed to get MIPI-DPHY\n");
+
+	ret = of_property_read_u32(dsi->phy->dev.of_node, "phy-type", &phy_type);
+	dsi->cphy = !ret && phy_type == PHY_TYPE_CPHY;
 
 	irq_num = platform_get_irq(pdev, 0);
 	if (irq_num < 0)

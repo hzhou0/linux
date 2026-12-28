@@ -284,6 +284,7 @@ enum mtk_phy_version {
  * @sw_efuse_supported:       Switches off eFuse auto-load from PHY and applies values
  *                            read from different nvmem (usually different eFuse array)
  *                            that is pointed at in the device tree node for this PHY
+ * @avalid_from_mode:         The PHY can't sense VBUS, so force AVALID to match the mode
  * @slew_ref_clock_mhz:         Default reference clock (in MHz) for slew rate calibration
  * @slew_rate_coefficient:    Coefficient for slew rate calibration
  * @version:                  PHY IP Version
@@ -292,7 +293,7 @@ struct mtk_phy_pdata {
 	bool avoid_rx_sen_degradation;
 	bool sw_pll_48m_to_26m;
 	bool sw_efuse_supported;
-	bool force_avalid;	/* workaround, see mt6833_pdata */
+	bool avalid_from_mode;
 	u8 slew_ref_clock_mhz;
 	u8 slew_rate_coefficient;
 	enum mtk_phy_version version;
@@ -877,8 +878,6 @@ static void u2_phy_instance_power_on(struct mtk_tphy *tphy,
 	mtk_phy_set_bits(com + U3P_USBPHYACR6, PA6_RG_U2_OTG_VBUSCMP_EN);
 
 	mtk_phy_set_bits(com + U3P_U2PHYDTM1, P2C_RG_VBUSVALID | P2C_RG_AVALID);
-	if (tphy->pdata->force_avalid)
-		mtk_phy_set_bits(com + U3P_U2PHYDTM1, P2C_FORCE_AVALID);
 
 	mtk_phy_clear_bits(com + U3P_U2PHYDTM1, P2C_RG_SESSEND);
 
@@ -901,8 +900,6 @@ static void u2_phy_instance_power_off(struct mtk_tphy *tphy,
 	mtk_phy_clear_bits(com + U3P_USBPHYACR6, PA6_RG_U2_OTG_VBUSCMP_EN);
 
 	mtk_phy_clear_bits(com + U3P_U2PHYDTM1, P2C_RG_VBUSVALID | P2C_RG_AVALID);
-	if (tphy->pdata->force_avalid)
-		mtk_phy_clear_bits(com + U3P_U2PHYDTM1, P2C_FORCE_AVALID);
 
 	mtk_phy_set_bits(com + U3P_U2PHYDTM1, P2C_RG_SESSEND);
 
@@ -950,6 +947,14 @@ static void u2_phy_instance_set_mode(struct mtk_tphy *tphy,
 		break;
 	default:
 		return;
+	}
+
+	if (tphy->pdata->avalid_from_mode) {
+		tmp |= P2C_FORCE_AVALID;
+		if (mode == PHY_MODE_USB_OTG)
+			tmp &= ~P2C_RG_AVALID;
+		else
+			tmp |= P2C_RG_AVALID;
 	}
 	writel(tmp, u2_banks->com + U3P_U2PHYDTM1);
 }
@@ -1539,16 +1544,9 @@ static const struct mtk_phy_pdata tphy_v2_pdata = {
 	.version = MTK_PHY_V2,
 };
 
-/*
- * TODO: force_avalid is a workaround, remove it.
- *
- * The PHY does not report VBUS on the Xiaomi camellia, so AVALID is forced for
- * as long as the port is on, even with no cable connected. Instead, the MT6360
- * should detect VBUS and turn the port on and off through a USB role switch.
- */
 static const struct mtk_phy_pdata mt6833_pdata = {
 	.sw_efuse_supported = true,
-	.force_avalid = true,
+	.avalid_from_mode = true,
 	.slew_ref_clock_mhz = 26,
 	.slew_rate_coefficient = 28,
 	.version = MTK_PHY_V2,

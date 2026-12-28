@@ -33,6 +33,18 @@ static const struct mtk_gate_regs mm1_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr,	\
 	}
 
+/*
+ * TODO: GATE_MM0_CRIT is a workaround, remove it.
+ *
+ * These clocks run the display's path to memory. Nothing else keeps them on
+ * once simpledrm is gone, so they never stop, even with the screen off.
+ * Instead, the device tree should describe the SMI and the IOMMU, whose drivers
+ * turn the clocks on and off.
+ */
+#define GATE_MM0_CRIT(_id, _name, _parent, _shift)		\
+	GATE_MTK_FLAGS(_id, _name, _parent, &mm0_cg_regs, _shift,	\
+		       &mtk_clk_gate_ops_setclr, CLK_IS_CRITICAL)
+
 #define GATE_MM1(_id, _name, _parent, _shift) {	\
 		.id = _id,				\
 		.name = _name,				\
@@ -55,19 +67,19 @@ static const struct mtk_gate mm_clks[] = {
 	GATE_MM0(CLK_MM_DISP_AAL0, "mm_disp_aal0", "disp_ck", 8),
 	GATE_MM0(CLK_MM_DISP_CCORR0, "mm_disp_ccorr0", "disp_ck", 9),
 	GATE_MM0(CLK_MM_DISP_COLOR0, "mm_disp_color0", "disp_ck", 10),
-	GATE_MM0(CLK_MM_SMI_INFRA, "mm_smi_infra", "disp_ck", 11),
+	GATE_MM0_CRIT(CLK_MM_SMI_INFRA, "mm_smi_infra", "disp_ck", 11),
 	GATE_MM0(CLK_MM_DISP_DSC_WRAP, "mm_disp_dsc_wrap", "disp_ck", 12),
 	GATE_MM0(CLK_MM_DISP_GAMMA0, "mm_disp_gamma0", "disp_ck", 13),
 	GATE_MM0(CLK_MM_DISP_POSTMASK0, "mm_disp_postmask0", "disp_ck", 14),
 	GATE_MM0(CLK_MM_DISP_SPR0, "mm_disp_spr0", "disp_ck", 15),
 	GATE_MM0(CLK_MM_DISP_DITHER0, "mm_disp_dither0", "disp_ck", 16),
-	GATE_MM0(CLK_MM_SMI_COMMON, "mm_smi_common", "disp_ck", 17),
+	GATE_MM0_CRIT(CLK_MM_SMI_COMMON, "mm_smi_common", "disp_ck", 17),
 	GATE_MM0(CLK_MM_DISP_CM0, "mm_disp_cm0", "disp_ck", 18),
 	GATE_MM0(CLK_MM_DSI0, "mm_dsi0", "disp_ck", 19),
 	GATE_MM0(CLK_MM_DISP_FAKE_ENG0, "mm_disp_fake_eng0", "disp_ck", 20),
 	GATE_MM0(CLK_MM_DISP_FAKE_ENG1, "mm_disp_fake_eng1", "disp_ck", 21),
-	GATE_MM0(CLK_MM_SMI_GALS, "mm_smi_gals", "disp_ck", 22),
-	GATE_MM0(CLK_MM_SMI_IOMMU, "mm_smi_iommu", "disp_ck", 24),
+	GATE_MM0_CRIT(CLK_MM_SMI_GALS, "mm_smi_gals", "disp_ck", 22),
+	GATE_MM0_CRIT(CLK_MM_SMI_IOMMU, "mm_smi_iommu", "disp_ck", 24),
 	/* MM1 */
 	GATE_MM1(CLK_MM_DSI0_DSI_CK_DOMAIN, "mm_dsi0_dsi_domain", "disp_ck", 0),
 	GATE_MM1(CLK_MM_DISP_26M, "mm_disp_26m_ck", "disp_ck", 10),
@@ -78,19 +90,19 @@ static const struct mtk_clk_desc mm_clks_desc = {
 	.num_clks = ARRAY_SIZE(mm_clks),
 };
 
-static const struct of_device_id of_match_clk_mt6833_mm[] = {
-	{ .compatible = "mediatek,mt6833-mmsys", .data = &mm_clks_desc },
-	{}
+static const struct platform_device_id clk_mt6833_mm_id_table[] = {
+	{ .name = "clk-mt6833-mm", .driver_data = (kernel_ulong_t)&mm_clks_desc },
+	{ /* sentinel */ }
 };
-MODULE_DEVICE_TABLE(of, of_match_clk_mt6833_mm);
+MODULE_DEVICE_TABLE(platform, clk_mt6833_mm_id_table);
 
 static struct platform_driver clk_mt6833_mm_drv = {
-	.probe = mtk_clk_simple_probe,
-	.remove = mtk_clk_simple_remove,
+	.probe = mtk_clk_pdev_probe,
+	.remove = mtk_clk_pdev_remove,
 	.driver = {
 		.name = "clk-mt6833-mm",
-		.of_match_table = of_match_clk_mt6833_mm,
 	},
+	.id_table = clk_mt6833_mm_id_table,
 };
 
 module_platform_driver(clk_mt6833_mm_drv);
