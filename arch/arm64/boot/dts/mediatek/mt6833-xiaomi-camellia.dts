@@ -29,7 +29,7 @@
 		ranges;
 
 		/* linux,initrd-start/end are filled in when the boot image is made. */
-		bootargs = "console=tty0 loglevel=8 ignore_loglevel clk_ignore_unused pd_ignore_unused regulator_ignore_unused initramfs_async=0 maxcpus=8 ramoops.mem_address=0x48090000 ramoops.mem_size=0xe0000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000 rcupdate.rcu_cpu_stall_timeout=5 panic=1";
+		bootargs = "console=tty0 loglevel=8 ignore_loglevel initramfs_async=0 maxcpus=8 ramoops.mem_address=0x48090000 ramoops.mem_size=0xe0000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000 rcupdate.rcu_cpu_stall_timeout=5 panic=1";
 
 		/* The address LK scans out from, not the one in its videolfb tag. */
 		framebuffer0: framebuffer@7ba10000 {
@@ -44,6 +44,18 @@
 				 <&mmsys CLK_MM_SMI_COMMON>,
 				 <&mmsys CLK_MM_SMI_GALS>,
 				 <&mmsys CLK_MM_SMI_IOMMU>,
+				 <&mmsys CLK_MM_APB_BUS>,
+				 <&mmsys CLK_MM_DISP_26M>,
+				 <&mmsys CLK_MM_DISP_MUTEX0>,
+				 <&mmsys CLK_MM_DISP_OVL0>,
+				 <&mmsys CLK_MM_DISP_OVL0_2L>,
+				 <&mmsys CLK_MM_DISP_RDMA0>,
+				 <&mmsys CLK_MM_DISP_COLOR0>,
+				 <&mmsys CLK_MM_DISP_CCORR0>,
+				 <&mmsys CLK_MM_DISP_AAL0>,
+				 <&mmsys CLK_MM_DISP_GAMMA0>,
+				 <&mmsys CLK_MM_DISP_POSTMASK0>,
+				 <&mmsys CLK_MM_DISP_DITHER0>,
 				 <&mmsys CLK_MM_DSI0>,
 				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>;
 			status = "okay";
@@ -338,6 +350,10 @@
 	regulator-max-microvolt = <3500000>;
 };
 
+&mt6359_vcore_buck_reg {
+	regulator-always-on;
+};
+
 /* VGPU11 and VPROC2 power the CPU clusters, and there is no cpufreq user yet. */
 &mt6359_vgpu11_buck_reg {
 	regulator-always-on;
@@ -347,10 +363,18 @@
 	regulator-always-on;
 };
 
+&mt6359_vrf12_ldo_reg {
+	regulator-always-on;
+};
+
 &mt6359_vsram_md_ldo_reg {
 	/* Keep VSRAM within 200 mV of the GPU operating points. */
 	regulator-min-microvolt = <850000>;
 	regulator-max-microvolt = <850000>;
+	regulator-always-on;
+};
+
+&mt6359_vsram_others_ldo_reg {
 	regulator-always-on;
 };
 
@@ -747,4 +771,6 @@
 	mediatek,ufs-disable-mcq;
 	/* Keep the link active; the root filesystem is on UFS. */
 	mediatek,ufs-disable-ah8;
+	vcc-supply = <&mt6359_vemc_1_ldo_reg>;
+	vccq2-supply = <&mt6359_vufs_ldo_reg>;
 };
