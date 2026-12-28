@@ -35,6 +35,8 @@ behave as before.
 | `drivers/pmdomain/mediatek/mtk-pm-domains.c` | Power domains |
 | `drivers/soc/mediatek/mtk-mmsys.c` | Display routing, clocks and resets |
 | `drivers/soc/mediatek/mtk-pmic-wrap.c` | Registers for talking to the MT6359 PMIC |
+| `drivers/thermal/mediatek/lvts_thermal.c` | Temperature sensors of the CPU, GPU, SoC, wireless and modem |
+| `include/dt-bindings/thermal/mediatek,lvts-thermal.h`, `Documentation/devicetree/bindings/thermal/mediatek,lvts-thermal.yaml` | Sensor numbers and compatible for the above |
 | `sound/soc/mediatek/mt8192/mt8192-afe-pcm.c` | Audio. 32-bit memory interfaces and the audio reset become per-chip data, as MT6833 uses neither |
 
 ### Build files
