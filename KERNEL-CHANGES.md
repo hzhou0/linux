@@ -31,6 +31,7 @@ behave as before.
 | `drivers/devfreq/mtk-cci-devfreq.c` | Voltage limits of the bus between the CPU clusters (CCI) |
 | `drivers/gpu/drm/mediatek/mtk_drm_drv.c` | Order of the display blocks |
 | `drivers/gpu/drm/panfrost/panfrost_drv.c` | Mali-G57 with two power domains |
+| `drivers/media/i2c/dw9768.c`, `Documentation/devicetree/bindings/media/i2c/dongwoon,dw9768.yaml` | Focus motor of the rear camera, Giantec GT9764 |
 | `drivers/memory/mtk-smi.c` | Bus priorities of the display, camera and video blocks |
 | `drivers/phy/mediatek/phy-mtk-mipi-dsi.c`, `phy-mtk-mipi-dsi.h` | Display transmitter |
 | `drivers/phy/mediatek/phy-mtk-tphy.c` | USB PHY. Adds `avalid_from_mode`, because this PHY can't sense VBUS |
@@ -88,7 +89,7 @@ One or a few lines each, to build the new files below.
 | `drivers/phy/mediatek/phy-mtk-mipi-csi-mt6833.c` | Camera receiver PHY |
 | `drivers/media/platform/mediatek/isp6s/mtk_seninf.c` | Camera receivers and the muxes behind them |
 | `drivers/media/platform/mediatek/isp6s/mtk_raw.c`, `mtk_raw_regs.h` | First stage of the image processor, raw pictures in full and scaled, corrections, statistics |
-| `drivers/media/platform/mediatek/isp6s/mtk_dip.c`, `mtk_dip_regs.h` | Second stage of the image processor, raw to NV12 through the command engine, with color matrix and gamma |
+| `drivers/media/platform/mediatek/isp6s/mtk_dip.c`, `mtk_dip_regs.h` | Second stage of the image processor, raw to NV12 through the command engine, with black level, white balance, color matrix, gamma, sharpening and noise reduction, also with the previous picture. Separate nodes for preview and photos |
 | `drivers/media/platform/mediatek/isp6s/mtk_dip_strips.c`, `.h` | Cuts pictures into strips and writes their tables |
 | `include/uapi/linux/media/mediatek/mt6833-isp.h` | Raw formats, settings and statistics of the image processor, for programs |
 

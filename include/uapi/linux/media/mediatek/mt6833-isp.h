@@ -171,10 +171,22 @@ enum mt6833_dip_params_type {
 	MT6833_DIP_PARAMS_DM,
 	MT6833_DIP_PARAMS_CCM,
 	MT6833_DIP_PARAMS_GGM,
+	MT6833_DIP_PARAMS_YNR,
+	MT6833_DIP_PARAMS_EE,
+	MT6833_DIP_PARAMS_CNR,
+	MT6833_DIP_PARAMS_COLOR,
+	MT6833_DIP_PARAMS_NR3D,
+	MT6833_DIP_PARAMS_BLC,
+	MT6833_DIP_PARAMS_WB,
 };
 
 #define MT6833_DIP_DM_WORDS		26
 #define MT6833_DIP_GGM_POINTS		192
+#define MT6833_DIP_YNR_WORDS		333
+#define MT6833_DIP_EE_WORDS		41
+#define MT6833_DIP_CNR_WORDS		60
+#define MT6833_DIP_COLOR_WORDS		157
+#define MT6833_DIP_NR3D_WORDS		150
 
 /**
  * struct mt6833_dip_params_dm - Demosaic
@@ -213,9 +225,81 @@ struct mt6833_dip_params_ggm {
 	__u16 b[MT6833_DIP_GGM_POINTS];
 };
 
+/*
+ * The settings of the following blocks are their registers, as most fields are
+ * not understood. The blocks are off by default.
+ */
+
+/**
+ * struct mt6833_dip_params_ynr - Noise reduction of the brightness
+ * @header: block header, type MT6833_DIP_PARAMS_YNR
+ * @regs: the block's registers
+ * @reserved: set to 0
+ */
+struct mt6833_dip_params_ynr {
+	struct v4l2_isp_block_header header;
+	__u32 regs[MT6833_DIP_YNR_WORDS];
+	__u32 reserved;
+};
+
+/**
+ * struct mt6833_dip_params_ee - Sharpening
+ * @header: block header, type MT6833_DIP_PARAMS_EE
+ * @regs: the block's registers
+ * @reserved: set to 0
+ */
+struct mt6833_dip_params_ee {
+	struct v4l2_isp_block_header header;
+	__u32 regs[MT6833_DIP_EE_WORDS];
+	__u32 reserved;
+};
+
+/**
+ * struct mt6833_dip_params_cnr - Noise reduction of the color
+ * @header: block header, type MT6833_DIP_PARAMS_CNR
+ * @regs: the block's registers
+ */
+struct mt6833_dip_params_cnr {
+	struct v4l2_isp_block_header header;
+	__u32 regs[MT6833_DIP_CNR_WORDS];
+};
+
+/**
+ * struct mt6833_dip_params_color - Saturation by hue
+ * @header: block header, type MT6833_DIP_PARAMS_COLOR
+ * @regs: the block's registers
+ * @reserved: set to 0
+ */
+struct mt6833_dip_params_color {
+	struct v4l2_isp_block_header header;
+	__u32 regs[MT6833_DIP_COLOR_WORDS];
+	__u32 reserved;
+};
+
+/**
+ * struct mt6833_dip_params_nr3d - Noise reduction with the previous picture
+ * @header: block header, type MT6833_DIP_PARAMS_NR3D
+ * @regs: the block's registers. The driver fills in the ones that depend on the
+ *	  picture: 0x0c bit 20, 0x14 and 0x6c.
+ *
+ * Unlike the other blocks this one only applies to the picture that it comes
+ * with, which then also takes a buffer from the node for the previous picture.
+ */
+struct mt6833_dip_params_nr3d {
+	struct v4l2_isp_block_header header;
+	__u32 regs[MT6833_DIP_NR3D_WORDS];
+};
+
 #define MT6833_DIP_PARAMS_MAX_SIZE			\
 	(sizeof(struct mt6833_dip_params_dm) +		\
 	 sizeof(struct mt6833_dip_params_ccm) +		\
-	 sizeof(struct mt6833_dip_params_ggm))
+	 sizeof(struct mt6833_dip_params_ggm) +		\
+	 sizeof(struct mt6833_dip_params_ynr) +		\
+	 sizeof(struct mt6833_dip_params_ee) +		\
+	 sizeof(struct mt6833_dip_params_cnr) +		\
+	 sizeof(struct mt6833_dip_params_color) +	\
+	 sizeof(struct mt6833_dip_params_nr3d) +	\
+	 sizeof(struct mt6833_raw_params_blc) +		\
+	 sizeof(struct mt6833_raw_params_wb))
 
 #endif /* _UAPI_MT6833_ISP_H_ */

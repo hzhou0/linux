@@ -18,12 +18,19 @@
 #define DIP_BLOCK_NR3D			BIT(5)
 /* Chroma goes to two planes instead of one */
 #define DIP_OUTPUT_3_PLANES		BIT(6)
+/* For raw pictures that the first stage did not correct */
+#define DIP_BLOCK_OBC			BIT(7)
+#define DIP_BLOCK_WB			BIT(8)
 
 #define DIP_STRIP_MAX_WORDS		128
 #define DIP_STRIP_MAX_INPUT		704
 /* Chroma is wrong in the columns after this */
 #define DIP_STRIP_MAX_OUTPUT		576
+/* What fits in NR3D's line memory */
+#define DIP_STRIP_MAX_NR3D		576
 #define DIP_MAX_STRIPS			16
+/* The noise grain covers whole tiles of this size */
+#define DIP_NDG_ALIGN			16
 
 /* The first and the last column */
 struct mtk_dip_range {

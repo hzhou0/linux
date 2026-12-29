@@ -138,6 +138,7 @@ struct mtk_raw {
 	unsigned long nodes_active;
 	u32 en;
 	u32 sequence;
+	bool in_frame;
 };
 
 static const struct mtk_raw_format mtk_raw_formats[] = {
@@ -477,7 +478,7 @@ static void mtk_raw_setup_lsc(struct mtk_raw *raw, const struct mtk_raw_size *si
 	mtk_raw_write(raw, RAW_LSCI_BASE + RAW_PORT_CON3, 0x00200010);
 }
 
-static u32 mtk_raw_setup(struct mtk_raw *raw, struct v4l2_subdev_state *state)
+static void mtk_raw_setup(struct mtk_raw *raw, struct v4l2_subdev_state *state)
 {
 	const struct v4l2_mbus_framefmt *sink =
 		v4l2_subdev_state_get_format(state, MTK_RAW_PAD_SINK);
@@ -573,8 +574,6 @@ static u32 mtk_raw_setup(struct mtk_raw *raw, struct v4l2_subdev_state *state)
 
 	mtk_raw_write(raw, RAW_DMA2_EN, 0);
 	mtk_raw_write(raw, RAW_FBC_EN, dma);
-
-	return dma;
 }
 
 static void mtk_raw_apply_blc(struct mtk_raw *raw, const struct mt6833_raw_params_blc *blc)
@@ -685,12 +684,13 @@ static void mtk_raw_reclaim_buffers(struct mtk_raw *raw)
 	}
 }
 
-static void mtk_raw_finish_buffer(struct mtk_raw_buffer *buf, u32 sequence, u64 timestamp)
+static void mtk_raw_finish_buffer(struct mtk_raw_buffer *buf, u32 sequence, u64 timestamp,
+				  enum vb2_buffer_state state)
 {
 	buf->vb.sequence = sequence;
 	buf->vb.field = V4L2_FIELD_NONE;
 	buf->vb.vb2_buf.timestamp = timestamp;
-	vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_DONE);
+	vb2_buffer_done(&buf->vb.vb2_buf, state);
 }
 
 /* The settings for @sequence. Call with irq_lock held. */
@@ -703,72 +703,75 @@ static void mtk_raw_next_params(struct mtk_raw *raw, u32 sequence)
 		return;
 
 	mtk_raw_apply_params(raw, buf->params);
-	mtk_raw_finish_buffer(buf, sequence, ktime_get_ns());
+	mtk_raw_finish_buffer(buf, sequence, ktime_get_ns(), VB2_BUF_STATE_DONE);
+}
+
+/*
+ * Tops up the buffer counters for this frame and the next. Each finished frame
+ * takes one from every counter, even if the output was off, and no frame
+ * finishes while a counter is at zero.
+ */
+static void mtk_raw_fill_counters(struct mtk_raw *raw, u32 dma)
+{
+	static const struct mtk_raw_port *const ports[] = {
+		&mtk_raw_imgo, &mtk_raw_rrzo, &mtk_raw_aao, &mtk_raw_aaho,
+	};
+	u32 low = 0;
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(ports); i++) {
+		u32 ctl2;
+
+		if (!(dma & ports[i]->dma))
+			continue;
+		ctl2 = mtk_raw_read(raw, ports[i]->fbc + RAW_FBC_CTL2);
+		if (FIELD_GET(RAW_FBC_CTL2_BUFFERS, ctl2) < 2)
+			low |= ports[i]->dma;
+	}
+
+	if (low)
+		mtk_raw_write(raw, RAW_FBC_INC, low);
 }
 
 /* Gives the hardware the buffers for the next frame. Call with irq_lock held. */
 static void mtk_raw_queue_next(struct mtk_raw *raw)
 {
-	u32 dma = 0;
+	u32 enable = 0, active = 0;
 
 	for (unsigned int i = 0; i < MTK_RAW_NODE_PARAMS; i++) {
 		struct mtk_raw_node *node = &raw->nodes[i];
+		u32 addr, dma = 0;
 
-		if (!mtk_raw_node_active(raw, i) || node->next)
+		if (!mtk_raw_node_active(raw, i))
 			continue;
 		node->next = mtk_raw_take_buffer(node);
-		if (!node->next)
-			continue;
+		addr = node->next ? lower_32_bits(node->next->addr) : 0;
 
 		switch (i) {
 		case MTK_RAW_NODE_RAW:
-			mtk_raw_write(raw, RAW_IMGO_BASE + RAW_PORT_ADDR,
-				      lower_32_bits(node->next->addr));
-			dma |= mtk_raw_imgo.dma;
+			mtk_raw_write(raw, RAW_IMGO_BASE + RAW_PORT_ADDR, addr);
+			dma = mtk_raw_imgo.dma;
 			break;
 		case MTK_RAW_NODE_SCALED:
-			mtk_raw_write(raw, RAW_RRZO_BASE + RAW_PORT_ADDR,
-				      lower_32_bits(node->next->addr));
-			dma |= mtk_raw_rrzo.dma;
+			mtk_raw_write(raw, RAW_RRZO_BASE + RAW_PORT_ADDR, addr);
+			dma = mtk_raw_rrzo.dma;
 			break;
 		case MTK_RAW_NODE_STATS:
-			mtk_raw_write(raw, RAW_AAO_BASE + RAW_PORT_ADDR,
-				      lower_32_bits(node->next->addr));
+			mtk_raw_write(raw, RAW_AAO_BASE + RAW_PORT_ADDR, addr);
 			mtk_raw_write(raw, RAW_AAHO_BASE + RAW_PORT_ADDR,
-				      lower_32_bits(node->next->addr +
-						    offsetof(struct mt6833_raw_stats,
-							     histograms)));
-			dma |= mtk_raw_aao.dma | mtk_raw_aaho.dma;
+				      addr + offsetof(struct mt6833_raw_stats, histograms));
+			dma = mtk_raw_aao.dma | mtk_raw_aaho.dma;
 			break;
 		}
+		active |= dma;
+		if (node->next)
+			enable |= dma;
 	}
 
-	if (dma)
-		mtk_raw_write(raw, RAW_FBC_INC, dma);
+	mtk_raw_fill_counters(raw, active);
+	mtk_raw_write(raw, RAW_DMA_EN, enable);
 }
 
-static void mtk_raw_frame_start(struct mtk_raw *raw)
-{
-	struct v4l2_event event = {
-		.type = V4L2_EVENT_FRAME_SYNC,
-		.u.frame_sync.frame_sequence = raw->sequence,
-	};
-
-	v4l2_event_queue(raw->sd.devnode, &event);
-
-	for (unsigned int i = 0; i < MTK_RAW_NODE_PARAMS; i++) {
-		struct mtk_raw_node *node = &raw->nodes[i];
-
-		if (!node->active) {
-			node->active = node->next;
-			node->next = NULL;
-		}
-	}
-	mtk_raw_next_params(raw, raw->sequence + 1);
-	mtk_raw_queue_next(raw);
-}
-
-static void mtk_raw_frame_done(struct mtk_raw *raw)
+static void mtk_raw_frame_done(struct mtk_raw *raw, enum vb2_buffer_state state)
 {
 	u64 now = ktime_get_ns();
 
@@ -776,10 +779,40 @@ static void mtk_raw_frame_done(struct mtk_raw *raw)
 		struct mtk_raw_node *node = &raw->nodes[i];
 
 		if (node->active)
-			mtk_raw_finish_buffer(node->active, raw->sequence, now);
+			mtk_raw_finish_buffer(node->active, raw->sequence, now, state);
 		node->active = NULL;
 	}
 	raw->sequence++;
+	raw->in_frame = false;
+}
+
+static void mtk_raw_frame_start(struct mtk_raw *raw)
+{
+	struct v4l2_event event = {
+		.type = V4L2_EVENT_FRAME_SYNC,
+	};
+
+	/*
+	 * After a late interrupt, a frame can start without buffers and never
+	 * finish. Move on, or driver and hardware stay a frame apart.
+	 */
+	if (raw->in_frame) {
+		dev_warn_ratelimited(raw->dev, "frame %u did not finish\n", raw->sequence);
+		mtk_raw_frame_done(raw, VB2_BUF_STATE_ERROR);
+	}
+	raw->in_frame = true;
+
+	event.u.frame_sync.frame_sequence = raw->sequence;
+	v4l2_event_queue(raw->sd.devnode, &event);
+
+	for (unsigned int i = 0; i < MTK_RAW_NODE_PARAMS; i++) {
+		struct mtk_raw_node *node = &raw->nodes[i];
+
+		node->active = node->next;
+		node->next = NULL;
+	}
+	mtk_raw_next_params(raw, raw->sequence + 1);
+	mtk_raw_queue_next(raw);
 }
 
 static irqreturn_t mtk_raw_irq(int irq, void *data)
@@ -801,10 +834,15 @@ static irqreturn_t mtk_raw_irq(int irq, void *data)
 
 	guard(spinlock)(&raw->irq_lock);
 
-	if (status & RAW_INT_FRAME_DONE)
-		mtk_raw_frame_done(raw);
+	/* Both at once: the last frame's end and a new start, or all of a frame */
+	if (status & RAW_INT_FRAME_DONE && raw->in_frame) {
+		mtk_raw_frame_done(raw, VB2_BUF_STATE_DONE);
+		status &= ~RAW_INT_FRAME_DONE;
+	}
 	if (status & RAW_INT_SOF)
 		mtk_raw_frame_start(raw);
+	if (status & RAW_INT_FRAME_DONE && raw->in_frame)
+		mtk_raw_frame_done(raw, VB2_BUF_STATE_DONE);
 
 	return IRQ_HANDLED;
 }
@@ -820,7 +858,6 @@ static int mtk_raw_enable_streams(struct v4l2_subdev *sd,
 	struct mtk_raw *raw = container_of_const(sd, struct mtk_raw, sd);
 	struct v4l2_subdev *source;
 	struct media_pad *remote;
-	u32 dma;
 	int ret;
 
 	remote = media_pad_remote_pad_first(&raw->pads[MTK_RAW_PAD_SINK]);
@@ -832,15 +869,15 @@ static int mtk_raw_enable_streams(struct v4l2_subdev *sd,
 	if (ret)
 		return ret;
 
-	dma = mtk_raw_setup(raw, state);
+	mtk_raw_setup(raw, state);
 	scoped_guard(spinlock_irq, &raw->irq_lock) {
 		raw->sequence = 0;
+		raw->in_frame = false;
 		mtk_raw_next_params(raw, 0);
 		mtk_raw_queue_next(raw);
 	}
 
 	mtk_raw_write(raw, RAW_INT_EN, MTK_RAW_INT_MASK);
-	mtk_raw_write(raw, RAW_DMA_EN, dma);
 	mtk_raw_write(raw, RAW_TG_SEN_MODE,
 		      mtk_raw_read(raw, RAW_TG_SEN_MODE) | RAW_TG_SEN_MODE_EN);
 	mtk_raw_write(raw, RAW_TG_VF_CON, RAW_TG_VF_CON_EN);
@@ -1542,7 +1579,8 @@ static int mtk_raw_register_node(struct mtk_raw *raw, unsigned int id)
 	q->mem_ops = params ? &vb2_vmalloc_memops : &vb2_dma_contig_memops;
 	q->buf_struct_size = sizeof(struct mtk_raw_buffer);
 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
-	q->min_queued_buffers = params ? 0 : 2;
+	/* The full picture may be for photos only, which come later or never */
+	q->min_queued_buffers = params || id == MTK_RAW_NODE_RAW ? 0 : 2;
 	q->lock = &node->lock;
 	q->dev = raw->dev;
 	ret = vb2_queue_init(q);

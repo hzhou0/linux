@@ -540,6 +540,7 @@
 		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
 		avdd-supply = <&cam_avdd1>;
 		dvdd-supply = <&cam_dvdd1>;
+		lens-focus = <&rear_camera_lens>;
 		orientation = <1>;
 		rotation = <270>;
 
@@ -550,6 +551,16 @@
 				remote-endpoint = <&seninf_in1>;
 			};
 		};
+	};
+
+	rear_camera_lens: camera-lens@c {
+		compatible = "giantec,gt9764";
+		reg = <0x0c>;
+		vin-supply = <&mt6359_vcamio_ldo_reg>;
+		vdd-supply = <&mt6360_vtp>;
+		dongwoon,aac-mode = <2>;
+		dongwoon,aac-timing = <0x79>;
+		dongwoon,clock-presc = <0>;
 	};
 };
 
@@ -637,6 +648,16 @@
 						remote-endpoint = <&usb2_ep>;
 					};
 				};
+			};
+		};
+
+		regulator {
+			compatible = "mediatek,mt6360-regulator";
+
+			mt6360_vtp: ldo2 {
+				regulator-name = "vtp";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
 			};
 		};
 

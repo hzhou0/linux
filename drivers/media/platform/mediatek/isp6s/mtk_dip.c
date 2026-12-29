@@ -21,6 +21,7 @@
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/property.h>
+#include <linux/random.h>
 #include <linux/sizes.h>
 #include <linux/soc/mediatek/mtk-cmdq.h>
 #include <linux/workqueue.h>
@@ -48,10 +49,18 @@ enum mtk_dip_node_id {
 	MTK_DIP_NODE_INPUT,
 	MTK_DIP_NODE_OUTPUT,
 	MTK_DIP_NODE_PARAMS,
+	MTK_DIP_NODE_PREVIOUS,
 	MTK_DIP_NUM_NODES,
 };
 
+enum mtk_dip_pipe_id {
+	MTK_DIP_PIPE_PREVIEW,
+	MTK_DIP_PIPE_PHOTO,
+	MTK_DIP_NUM_PIPES,
+};
+
 struct mtk_dip;
+struct mtk_dip_pipe;
 
 struct mtk_dip_format {
 	u32 fourcc;
@@ -67,10 +76,11 @@ struct mtk_dip_buffer {
 	struct list_head list;
 	/* Of a parameter buffer, out of userspace's reach */
 	struct v4l2_isp_buffer *params;
+	bool wants_previous;
 };
 
 struct mtk_dip_node {
-	struct mtk_dip *dip;
+	struct mtk_dip_pipe *pipe;
 	unsigned int id;
 	struct video_device vdev;
 	struct media_pad pad;
@@ -93,6 +103,25 @@ struct mtk_dip_config {
 	__le32 strips[DIP_MAX_STRIPS][DIP_STRIP_MAX_WORDS] __aligned(MTK_DIP_CONFIG_ALIGN);
 };
 
+/* A set of nodes with its own sizes and settings. The sets take turns. */
+struct mtk_dip_pipe {
+	struct mtk_dip *dip;
+	const char *name;
+
+	struct mtk_dip_config *config;
+	dma_addr_t config_addr;
+	/* DIP_BLOCK_* */
+	u32 blocks;
+	u8 counters[DIP_NR3D_NUM_COUNTERS];
+
+	struct media_entity entity;
+	struct media_pad pads[MTK_DIP_NUM_NODES];
+	struct mtk_dip_node nodes[MTK_DIP_NUM_NODES];
+
+	struct work_struct work;
+	u32 sequence;
+};
+
 struct mtk_dip {
 	struct device *dev;
 	void __iomem *base;
@@ -106,20 +135,14 @@ struct mtk_dip {
 	struct completion done;
 	int status;
 
-	struct mtk_dip_config *config;
-	dma_addr_t config_addr;
-
 	struct media_device mdev;
 	struct v4l2_device v4l2_dev;
-	struct media_entity entity;
-	struct media_pad pads[MTK_DIP_NUM_NODES];
-	struct mtk_dip_node nodes[MTK_DIP_NUM_NODES];
+	struct mtk_dip_pipe pipes[MTK_DIP_NUM_PIPES];
 
+	/* Runs one job at a time */
 	struct workqueue_struct *wq;
-	struct work_struct work;
 	/* Protects the nodes' buffer lists and streaming flags */
 	spinlock_t lock;
-	u32 sequence;
 };
 
 static const struct mtk_dip_format mtk_dip_raw_formats[] = {
@@ -198,35 +221,49 @@ struct mtk_dip_block {
 static const u32 mtk_dip_picture_start[] = { DIP_PICTURE_START_EN };
 
 static const struct mtk_dip_block mtk_dip_blocks[] = {
+	{ 0x38, DIP_OBC, DIP_OBC_WORDS },
+	{ 0x3c, DIP_WB, DIP_WB_WORDS },
 	{ 0x41, DIP_DM, ARRAY_SIZE(mtk_dip_dm), mtk_dip_dm },
 	{ 0x42, DIP_SLK1, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
 	{ 0x47, DIP_CCM, ARRAY_SIZE(mtk_dip_ccm_identity), mtk_dip_ccm_identity },
 	{ 0x49, DIP_GGM, 194, NULL, 192, DIP_GGM_CTL_OFF },
 	{ 0x52, DIP_G2CX, 13, mtk_dip_rgb_to_yuv },
+	{ 0x55, DIP_SLK2, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
+	{ 0x56, DIP_NDG1, DIP_NDG_WORDS },
+	{ 0x58, DIP_YNR, MT6833_DIP_YNR_WORDS },
 	{ 0x69, DIP_C2G, 6, mtk_dip_yuv_to_rgb },
 	{ 0x6a, DIP_IGGM, 513, NULL, 512, DIP_IGGM_CTL_OFF },
 	{ 0x6d, DIP_GGM3, 194, NULL, 192, DIP_GGM_CTL_OFF },
 	{ 0x70, DIP_G2C, 6, mtk_dip_rgb_to_yuv },
+	{ 0x72, DIP_EE, MT6833_DIP_EE_WORDS },
+	{ 0x73, DIP_SLK4, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
+	{ 0x77, DIP_CNR, MT6833_DIP_CNR_WORDS },
+	{ 0x78, DIP_SLK3, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
+	{ 0x79, DIP_NDG2, DIP_NDG_WORDS },
+	{ 0x7e, DIP_COLOR, MT6833_DIP_COLOR_WORDS },
+	{ 0x81, DIP_NR3D, MT6833_DIP_NR3D_WORDS },
+	{ 0x82, DIP_SLK5, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
 	{ 0x96, DIP_PICTURE_START, ARRAY_SIZE(mtk_dip_picture_start),
 	  mtk_dip_picture_start },
 };
 
 /* Writes the queue and the default settings */
-static void mtk_dip_init_config(struct mtk_dip *dip)
+static void mtk_dip_init_config(struct mtk_dip_pipe *pipe)
 {
-	struct mtk_dip_config *config = dip->config;
+	struct mtk_dip_config *config = pipe->config;
 
+	pipe->blocks = 0;
 	for (unsigned int i = 0; i < DIP_QUEUE_ENTRIES; i++) {
 		config->queue[i][0] = cpu_to_le32(DIP_QUEUE_UNUSED);
 		config->queue[i][1] =
-			cpu_to_le32(lower_32_bits(dip->config_addr +
+			cpu_to_le32(lower_32_bits(pipe->config_addr +
 						  offsetof(struct mtk_dip_config, unused)));
 	}
 
 	for (unsigned int i = 0; i < ARRAY_SIZE(mtk_dip_blocks); i++) {
 		const struct mtk_dip_block *block = &mtk_dip_blocks[i];
 		u32 reg = DIP_QUEUE_REG_BASE + block->offset;
-		dma_addr_t addr = dip->config_addr +
+		dma_addr_t addr = pipe->config_addr +
 				  offsetof(struct mtk_dip_config, regs) +
 				  block->offset;
 		__le32 *regs = &config->regs[block->offset / 4];
@@ -245,51 +282,99 @@ static void mtk_dip_init_config(struct mtk_dip *dip)
 	}
 }
 
-static void mtk_dip_set_block(struct mtk_dip *dip, u16 offset, unsigned int word,
+static void mtk_dip_set_block(struct mtk_dip_pipe *pipe, u16 offset, unsigned int word,
 			      u32 val)
 {
-	dip->config->regs[offset / 4 + word] = cpu_to_le32(val);
+	pipe->config->regs[offset / 4 + word] = cpu_to_le32(val);
 }
 
-static void mtk_dip_set_dm(struct mtk_dip *dip, const u32 *regs)
+static void mtk_dip_set_dm(struct mtk_dip_pipe *pipe, const u32 *regs)
 {
 	for (unsigned int i = 0; i < MT6833_DIP_DM_WORDS; i++)
-		mtk_dip_set_block(dip, DIP_DM, i, regs[i]);
+		mtk_dip_set_block(pipe, DIP_DM, i, regs[i]);
 }
 
-static void mtk_dip_set_ccm(struct mtk_dip *dip, const struct mt6833_dip_params_ccm *ccm)
+static void mtk_dip_set_ccm(struct mtk_dip_pipe *pipe, const struct mt6833_dip_params_ccm *ccm)
 {
 	if (!ccm) {
 		for (unsigned int i = 0; i < ARRAY_SIZE(mtk_dip_ccm_identity); i++)
-			mtk_dip_set_block(dip, DIP_CCM, i, mtk_dip_ccm_identity[i]);
+			mtk_dip_set_block(pipe, DIP_CCM, i, mtk_dip_ccm_identity[i]);
 		return;
 	}
 
 	for (unsigned int i = 0; i < 3; i++) {
 		const s16 *row = ccm->coef[i];
 
-		mtk_dip_set_block(dip, DIP_CCM, 2 * i,
+		mtk_dip_set_block(pipe, DIP_CCM, 2 * i,
 				  FIELD_PREP(DIP_MATRIX_LOW, row[0]) |
 				  FIELD_PREP(DIP_MATRIX_HIGH, row[1]));
-		mtk_dip_set_block(dip, DIP_CCM, 2 * i + 1,
+		mtk_dip_set_block(pipe, DIP_CCM, 2 * i + 1,
 				  FIELD_PREP(DIP_MATRIX_LOW, row[2]));
 	}
-	mtk_dip_set_block(dip, DIP_CCM, 6, DIP_CCM_CTL_COLOR);
+	mtk_dip_set_block(pipe, DIP_CCM, 6, DIP_CCM_CTL_COLOR);
 }
 
-static void mtk_dip_set_ggm(struct mtk_dip *dip, const struct mt6833_dip_params_ggm *ggm)
+static void mtk_dip_set_ggm(struct mtk_dip_pipe *pipe, const struct mt6833_dip_params_ggm *ggm)
 {
 	if (ggm)
 		for (unsigned int i = 0; i < MT6833_DIP_GGM_POINTS; i++)
-			mtk_dip_set_block(dip, DIP_GGM, i,
+			mtk_dip_set_block(pipe, DIP_GGM, i,
 					  FIELD_PREP(DIP_GGM_R, ggm->r[i]) |
 					  FIELD_PREP(DIP_GGM_G, ggm->g[i]) |
 					  FIELD_PREP(DIP_GGM_B, ggm->b[i]));
-	mtk_dip_set_block(dip, DIP_GGM, MT6833_DIP_GGM_POINTS,
+	mtk_dip_set_block(pipe, DIP_GGM, MT6833_DIP_GGM_POINTS,
 			  ggm ? DIP_GGM_CTL_ON : DIP_GGM_CTL_OFF);
 }
 
-static void mtk_dip_apply_params(struct mtk_dip *dip, const struct v4l2_isp_buffer *params)
+static void mtk_dip_set_optional(struct mtk_dip_pipe *pipe, u32 flag, u16 offset,
+				 const struct v4l2_isp_block_header *header,
+				 unsigned int words)
+{
+	const u32 *regs = (const u32 *)(header + 1);
+
+	if (header->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE) {
+		pipe->blocks &= ~flag;
+		return;
+	}
+
+	for (unsigned int i = 0; i < words; i++)
+		mtk_dip_set_block(pipe, offset, i, regs[i]);
+	pipe->blocks |= flag;
+}
+
+static void mtk_dip_set_blc(struct mtk_dip_pipe *pipe,
+			    const struct mt6833_raw_params_blc *blc)
+{
+	const u16 level[] = { blc->r, blc->gr, blc->gb, blc->b };
+	u32 gain[ARRAY_SIZE(level)];
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(level); i++) {
+		mtk_dip_set_block(pipe, DIP_OBC, DIP_OBC_OFFSET(i),
+				  -(s32)level[i] & DIP_OBC_OFFSET_MASK);
+		gain[i] = DIV_ROUND_CLOSEST(DIP_OBC_GAIN_ONE * 4095, 4095 - level[i]);
+	}
+	mtk_dip_set_block(pipe, DIP_OBC, DIP_OBC_DBS, 0x110);
+	mtk_dip_set_block(pipe, DIP_OBC, DIP_OBC_GRAY_BLEND(0), 0x64);
+	mtk_dip_set_block(pipe, DIP_OBC, DIP_OBC_GRAY_BLEND(1), 0x2ab10d00);
+	/* White balance has a block of its own */
+	for (unsigned int i = 0; i < 4; i += 2) {
+		mtk_dip_set_block(pipe, DIP_OBC, DIP_OBC_WB(i),
+				  DIP_OBC_WB_ONE << 16 | DIP_OBC_WB_ONE);
+		mtk_dip_set_block(pipe, DIP_OBC, DIP_OBC_WB(i + 1), DIP_OBC_WB_ONE);
+	}
+	mtk_dip_set_block(pipe, DIP_OBC, DIP_OBC_GAIN_RB, gain[3] << 16 | gain[0]);
+	mtk_dip_set_block(pipe, DIP_OBC, DIP_OBC_GAIN_G, gain[2] << 16 | gain[1]);
+}
+
+/* YNR would wait forever for the tone map, which is off */
+static void mtk_dip_set_ynr_ctl(struct mtk_dip_pipe *pipe,
+				const struct mt6833_dip_params_ynr *ynr)
+{
+	mtk_dip_set_block(pipe, DIP_YNR, DIP_YNR_CTL,
+			  ynr->regs[DIP_YNR_CTL] & ~DIP_YNR_CTL_TONE_MAP);
+}
+
+static void mtk_dip_apply_params(struct mtk_dip_pipe *pipe, const struct v4l2_isp_buffer *params)
 {
 	unsigned int offset = 0;
 
@@ -303,19 +388,103 @@ static void mtk_dip_apply_params(struct mtk_dip *dip, const struct v4l2_isp_buff
 
 		switch (header->type) {
 		case MT6833_DIP_PARAMS_DM:
-			mtk_dip_set_dm(dip, block ?
+			mtk_dip_set_dm(pipe, block ?
 				       ((const struct mt6833_dip_params_dm *)block)->regs :
 				       mtk_dip_dm);
 			break;
 		case MT6833_DIP_PARAMS_CCM:
-			mtk_dip_set_ccm(dip, block);
+			mtk_dip_set_ccm(pipe, block);
 			break;
 		case MT6833_DIP_PARAMS_GGM:
-			mtk_dip_set_ggm(dip, block);
+			mtk_dip_set_ggm(pipe, block);
+			break;
+		case MT6833_DIP_PARAMS_YNR:
+			mtk_dip_set_optional(pipe, DIP_BLOCK_YNR, DIP_YNR, header,
+					     MT6833_DIP_YNR_WORDS);
+			if (block)
+				mtk_dip_set_ynr_ctl(pipe, block);
+			break;
+		case MT6833_DIP_PARAMS_EE:
+			mtk_dip_set_optional(pipe, DIP_BLOCK_EE, DIP_EE, header,
+					     MT6833_DIP_EE_WORDS);
+			break;
+		case MT6833_DIP_PARAMS_CNR:
+			mtk_dip_set_optional(pipe, DIP_BLOCK_CNR, DIP_CNR, header,
+					     MT6833_DIP_CNR_WORDS);
+			break;
+		case MT6833_DIP_PARAMS_COLOR:
+			mtk_dip_set_optional(pipe, DIP_BLOCK_COLOR, DIP_COLOR, header,
+					     MT6833_DIP_COLOR_WORDS);
+			break;
+		case MT6833_DIP_PARAMS_NR3D:
+			mtk_dip_set_optional(pipe, DIP_BLOCK_NR3D, DIP_NR3D, header,
+					     MT6833_DIP_NR3D_WORDS);
+			break;
+		case MT6833_DIP_PARAMS_BLC:
+			pipe->blocks &= ~DIP_BLOCK_OBC;
+			if (block) {
+				mtk_dip_set_blc(pipe, block);
+				pipe->blocks |= DIP_BLOCK_OBC;
+			}
+			break;
+		case MT6833_DIP_PARAMS_WB:
+			pipe->blocks &= ~DIP_BLOCK_WB;
+			if (block) {
+				const struct mt6833_raw_params_wb *wb = block;
+
+				mtk_dip_set_block(pipe, DIP_WB, 0, wb->gb << 16 | wb->b);
+				mtk_dip_set_block(pipe, DIP_WB, 1, wb->r << 16 | wb->gr);
+				pipe->blocks |= DIP_BLOCK_WB;
+			}
 			break;
 		}
 		offset += header->size;
 	}
+}
+
+/* The noise grain that YNR and CNR add */
+static void mtk_dip_set_grain(struct mtk_dip_pipe *pipe, u16 offset, unsigned int width,
+			      unsigned int height)
+{
+	const u32 regs[DIP_NDG_WORDS] = {
+		get_random_u16(), 0, width,
+		ALIGN(height, DIP_NDG_ALIGN) << 16 | ALIGN(width, DIP_NDG_ALIGN),
+		(width - 1) << 16, (height - 1) << 16,
+	};
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(regs); i++)
+		mtk_dip_set_block(pipe, offset, i, regs[i]);
+}
+
+/* The settings that depend on the picture */
+static void mtk_dip_set_picture(struct mtk_dip_pipe *pipe, unsigned int width,
+				unsigned int height)
+{
+	const struct mtk_dip_format *format = pipe->nodes[MTK_DIP_NODE_INPUT].format;
+	__le32 *input = &pipe->config->regs[DIP_DM / 4 + DIP_DM_INPUT];
+	__le32 *nr3d = &pipe->config->regs[DIP_NR3D / 4];
+	u32 limits = le32_to_cpu(nr3d[DIP_NR3D_LIMITS]);
+	u32 counters = 0;
+
+	*input &= ~cpu_to_le32(DIP_DM_INPUT_FULL_G);
+	if (format->full_green)
+		*input |= cpu_to_le32(DIP_DM_INPUT_FULL_G);
+
+	mtk_dip_set_grain(pipe, DIP_NDG1, width, height);
+	mtk_dip_set_grain(pipe, DIP_NDG2, width, height);
+	if (!(pipe->blocks & DIP_BLOCK_NR3D))
+		return;
+
+	for (unsigned int i = 0; i < DIP_NR3D_NUM_COUNTERS; i++) {
+		u8 limit = limits >> DIP_NR3D_COUNTER_LIMIT(i) & DIP_NR3D_COUNTER_MASK;
+
+		pipe->counters[i] = pipe->counters[i] < limit ? pipe->counters[i] + 1 : 0;
+		counters |= pipe->counters[i] << DIP_NR3D_COUNTER(i);
+	}
+	nr3d[DIP_NR3D_COUNTERS] = cpu_to_le32(counters);
+	nr3d[DIP_NR3D_SIZE] = cpu_to_le32(height << 16 | width);
+	/* The strength doesn't depend on the distance from the center */
+	nr3d[DIP_NR3D_SL2] |= cpu_to_le32(DIP_NR3D_SL2_OFF);
 }
 
 /* -----------------------------------------------------------------------------
@@ -342,12 +511,35 @@ static void mtk_dip_write_channel(struct mtk_dip *dip, u16 base, dma_addr_t addr
 	mtk_dip_write(dip, base + DIP_DMA_STRIDE, stride);
 }
 
-static void mtk_dip_write_frame(struct mtk_dip *dip, dma_addr_t in, dma_addr_t out)
+static void mtk_dip_write_previous(struct mtk_dip_pipe *pipe, dma_addr_t addr)
 {
-	const struct v4l2_pix_format *raw = &dip->nodes[MTK_DIP_NODE_INPUT].pix;
-	const struct v4l2_pix_format *yuv = &dip->nodes[MTK_DIP_NODE_OUTPUT].pix;
-	const struct mtk_dip_format *format = dip->nodes[MTK_DIP_NODE_INPUT].format;
-	const u32 en[] = {
+	const struct v4l2_pix_format *yuv = &pipe->nodes[MTK_DIP_NODE_PREVIOUS].pix;
+	struct mtk_dip *dip = pipe->dip;
+
+	mtk_dip_write_channel(dip, DIP_VIPI, addr, yuv->width, yuv->height,
+			      yuv->bytesperline);
+	mtk_dip_write_channel(dip, DIP_VIPBI, addr + yuv->bytesperline * yuv->height,
+			      yuv->width, yuv->height / 2, yuv->bytesperline);
+	for (unsigned int i = 0; i < 2; i++) {
+		mtk_dip_write(dip, DIP_UNPACK_PREV_CTL(i), 0);
+		mtk_dip_write(dip, DIP_UNPACK_PREV_OFFSET(i), 0);
+	}
+
+	mtk_dip_write(dip, DIP_C02D1_CTL(0), DIP_C02D1_CTL_EN);
+	mtk_dip_write(dip, DIP_C02D1_CTL(1), DIP_CHROMA_EDGES);
+	mtk_dip_write(dip, DIP_C02D1_CROP_X, (yuv->width - 1) << 16);
+	mtk_dip_write(dip, DIP_C02D1_CROP_Y, (yuv->height - 1) << 16);
+}
+
+static void mtk_dip_write_frame(struct mtk_dip_pipe *pipe, dma_addr_t in, dma_addr_t out,
+				dma_addr_t previous)
+{
+	const struct v4l2_pix_format *raw = &pipe->nodes[MTK_DIP_NODE_INPUT].pix;
+	const struct v4l2_pix_format *yuv = &pipe->nodes[MTK_DIP_NODE_OUTPUT].pix;
+	const struct mtk_dip_format *format = pipe->nodes[MTK_DIP_NODE_INPUT].format;
+	struct mtk_dip *dip = pipe->dip;
+	bool nr3d = pipe->blocks & DIP_BLOCK_NR3D;
+	u32 en[] = {
 		DIP_RGB_EN1_UNPACK | DIP_RGB_EN1_DM | DIP_RGB_EN1_SLK1,
 		DIP_RGB_EN2_CCM | DIP_RGB_EN2_GGM,
 		DIP_YUV_EN1_G2CX | DIP_YUV_EN1_C42 | DIP_YUV_EN1_C24D3 |
@@ -357,6 +549,31 @@ static void mtk_dip_write_frame(struct mtk_dip *dip, dma_addr_t in, dma_addr_t o
 		DIP_DMA_EN1_IMGI | DIP_DMA_EN1_ALWAYS,
 		DIP_DMA_EN2_IMG3O | DIP_DMA_EN2_IMG3BO,
 	};
+
+	if (pipe->blocks & DIP_BLOCK_OBC)
+		en[0] |= DIP_RGB_EN1_OBC;
+	if (pipe->blocks & DIP_BLOCK_WB)
+		en[0] |= DIP_RGB_EN1_WB;
+	if (pipe->blocks & DIP_BLOCK_YNR) {
+		en[2] |= DIP_YUV_EN1_YNR | DIP_YUV_EN1_NDG1;
+		en[3] |= DIP_YUV_EN2_SLK2;
+	}
+	if (pipe->blocks & DIP_BLOCK_EE) {
+		en[2] |= DIP_YUV_EN1_EE;
+		en[3] |= DIP_YUV_EN2_SLK4;
+	}
+	if (pipe->blocks & DIP_BLOCK_CNR) {
+		en[2] |= DIP_YUV_EN1_CNR | DIP_YUV_EN1_NDG2;
+		en[3] |= DIP_YUV_EN2_SLK3;
+	}
+	if (pipe->blocks & DIP_BLOCK_COLOR)
+		en[2] |= DIP_YUV_EN1_COLOR;
+	if (nr3d) {
+		en[3] |= DIP_YUV_EN2_NR3D | DIP_YUV_EN2_UNPACK_PREV |
+			 DIP_YUV_EN2_C02D1 | DIP_YUV_EN2_SLK5;
+		en[5] |= DIP_DMA_EN2_VIPI | DIP_DMA_EN2_VIPBI;
+		mtk_dip_write_previous(pipe, previous);
+	}
 
 	mtk_dip_write(dip, DIP_UNPACK_CTL, 0);
 	mtk_dip_write(dip, DIP_UNPACK_OFFSET, 0);
@@ -376,8 +593,11 @@ static void mtk_dip_write_frame(struct mtk_dip *dip, dma_addr_t in, dma_addr_t o
 	mtk_dip_write(dip, DIP_DMA_EN1, en[4]);
 	mtk_dip_write(dip, DIP_DMA_EN2, en[5]);
 	mtk_dip_write(dip, DIP_MUX_SEL1, format->full_green ? 0 : DIP_MUX_SEL1_BAYER);
-	mtk_dip_write(dip, DIP_MUX_SEL2, DIP_MUX_SEL2_NO_NR3D);
-	mtk_dip_write(dip, DIP_FMT_SEL1, DIP_FMT_SEL1_RAW10);
+	mtk_dip_write(dip, DIP_MUX_SEL2,
+		      nr3d ? DIP_MUX_SEL2_NR3D : DIP_MUX_SEL2_NO_NR3D);
+	mtk_dip_write(dip, DIP_FMT_SEL1, DIP_FMT_SEL1_RAW10 |
+		      (nr3d ? FIELD_PREP(DIP_FMT_SEL1_PREV,
+					 DIP_FMT_SEL1_PREV_2_PLANES) : 0));
 	mtk_dip_write(dip, DIP_FMT_SEL2, DIP_FMT_SEL2_UNUSED |
 		      FIELD_PREP(DIP_FMT_SEL2_OUT, DIP_FMT_SEL2_OUT_2_PLANES));
 	mtk_dip_write(dip, DIP_MISC_SEL, DIP_MISC_SEL_ALWAYS | DIP_MISC_SEL_RAW |
@@ -414,11 +634,11 @@ static void mtk_dip_write_frame(struct mtk_dip *dip, dma_addr_t in, dma_addr_t o
 	mtk_dip_write(dip, DIP_PACK_CTL(1), DIP_PACK_CTL_8_BIT);
 
 	mtk_dip_write(dip, DIP_QUEUE_ADDR,
-		      lower_32_bits(dip->config_addr +
+		      lower_32_bits(pipe->config_addr +
 				    offsetof(struct mtk_dip_config, queue)));
 }
 
-static void mtk_dip_write_strip(struct mtk_dip *dip, unsigned int index)
+static void mtk_dip_write_strip(struct mtk_dip_pipe *pipe, unsigned int index)
 {
 	static const struct {
 		u16 reg;
@@ -428,9 +648,10 @@ static void mtk_dip_write_strip(struct mtk_dip *dip, unsigned int index)
 		{ DIP_REG(0x10c8), 0xfe0000ff }, { DIP_REG(0x10d8), 0xf807ffff },
 		{ DIP_REG(0x10e8), 0x0007ffff }, { DIP_REG(0x10f8), 0x0007ffff },
 	};
+	struct mtk_dip *dip = pipe->dip;
 
 	mtk_dip_write(dip, DIP_TDR_ADDR,
-		      lower_32_bits(dip->config_addr +
+		      lower_32_bits(pipe->config_addr +
 				    offsetof(struct mtk_dip_config, strips[index])));
 	for (unsigned int i = 0; i < ARRAY_SIZE(irq_clear); i++)
 		mtk_dip_write(dip, irq_clear[i].reg, irq_clear[i].val);
@@ -442,15 +663,18 @@ static void mtk_dip_write_strip(struct mtk_dip *dip, unsigned int index)
 	cmdq_pkt_wfe(&dip->pkt, dip->event, true);
 }
 
-static int mtk_dip_build(struct mtk_dip *dip, dma_addr_t in, dma_addr_t out)
+static int mtk_dip_build(struct mtk_dip_pipe *pipe, dma_addr_t in, dma_addr_t out,
+			 dma_addr_t previous)
 {
-	const struct mtk_dip_node *input = &dip->nodes[MTK_DIP_NODE_INPUT];
+	const struct mtk_dip_node *input = &pipe->nodes[MTK_DIP_NODE_INPUT];
 	const struct mtk_dip_picture pic = {
 		.width = input->pix.width,
 		.height = input->pix.height,
 		.bits_per_pixel = input->format->bits / 8,
 		.pixel_id = input->format->pixel_id,
+		.blocks = pipe->blocks,
 	};
+	struct mtk_dip *dip = pipe->dip;
 	struct mtk_dip_strip strips[DIP_MAX_STRIPS];
 	u32 words[DIP_STRIP_MAX_WORDS];
 	int num_strips;
@@ -465,14 +689,16 @@ static int mtk_dip_build(struct mtk_dip *dip, dma_addr_t in, dma_addr_t out)
 		if (count < 0)
 			return count;
 		for (unsigned int j = 0; j < count; j++)
-			dip->config->strips[i][j] = cpu_to_le32(words[j]);
+			pipe->config->strips[i][j] = cpu_to_le32(words[j]);
 	}
+
+	mtk_dip_set_picture(pipe, pic.width, pic.height);
 
 	dip->pkt.cmd_buf_size = 0;
 	cmdq_pkt_clear_event(&dip->pkt, dip->event);
-	mtk_dip_write_frame(dip, in, out);
+	mtk_dip_write_frame(pipe, in, out, previous);
 	for (unsigned int i = 0; i < num_strips; i++)
-		mtk_dip_write_strip(dip, i);
+		mtk_dip_write_strip(pipe, i);
 
 	return cmdq_pkt_eoc(&dip->pkt);
 }
@@ -519,41 +745,74 @@ static struct mtk_dip_buffer *mtk_dip_next_buffer(struct mtk_dip_node *node)
 	return buf;
 }
 
-static bool mtk_dip_get_job(struct mtk_dip *dip, struct mtk_dip_buffer *bufs[])
+/* Whether the next job blends with the previous picture. Call with lock held. */
+static bool mtk_dip_wants_previous(struct mtk_dip_pipe *pipe)
 {
+	const struct mtk_dip_buffer *params;
+
+	if (!pipe->nodes[MTK_DIP_NODE_PARAMS].streaming ||
+	    !pipe->nodes[MTK_DIP_NODE_PREVIOUS].streaming)
+		return false;
+
+	params = list_first_entry_or_null(&pipe->nodes[MTK_DIP_NODE_PARAMS].buffers,
+					  struct mtk_dip_buffer, list);
+
+	return params && params->wants_previous;
+}
+
+static bool mtk_dip_get_job(struct mtk_dip_pipe *pipe, struct mtk_dip_buffer *bufs[])
+{
+	bool needed[MTK_DIP_NUM_NODES] = {
+		[MTK_DIP_NODE_INPUT] = true,
+		[MTK_DIP_NODE_OUTPUT] = true,
+	};
+	struct mtk_dip *dip = pipe->dip;
+
 	guard(spinlock_irq)(&dip->lock);
 
 	/* Parameters are optional */
+	needed[MTK_DIP_NODE_PARAMS] = pipe->nodes[MTK_DIP_NODE_PARAMS].streaming;
+	needed[MTK_DIP_NODE_PREVIOUS] = mtk_dip_wants_previous(pipe);
+
 	for (unsigned int i = 0; i < MTK_DIP_NUM_NODES; i++)
-		if (dip->nodes[i].streaming ? list_empty(&dip->nodes[i].buffers) :
-					      i != MTK_DIP_NODE_PARAMS)
+		if (needed[i] && (!pipe->nodes[i].streaming ||
+				  list_empty(&pipe->nodes[i].buffers)))
 			return false;
 
 	for (unsigned int i = 0; i < MTK_DIP_NUM_NODES; i++)
-		bufs[i] = dip->nodes[i].streaming ?
-			  mtk_dip_next_buffer(&dip->nodes[i]) : NULL;
+		bufs[i] = needed[i] ? mtk_dip_next_buffer(&pipe->nodes[i]) : NULL;
 
 	return true;
 }
 
+static dma_addr_t mtk_dip_buffer_addr(struct mtk_dip_buffer *buf)
+{
+	return buf ? vb2_dma_contig_plane_dma_addr(&buf->vb.vb2_buf, 0) : 0;
+}
+
 static void mtk_dip_work(struct work_struct *work)
 {
-	struct mtk_dip *dip = container_of(work, struct mtk_dip, work);
+	struct mtk_dip_pipe *pipe = container_of(work, struct mtk_dip_pipe, work);
+	struct mtk_dip *dip = pipe->dip;
 	struct mtk_dip_buffer *bufs[MTK_DIP_NUM_NODES];
 	int ret;
 
-	while (mtk_dip_get_job(dip, bufs)) {
+	while (mtk_dip_get_job(pipe, bufs)) {
 		struct vb2_v4l2_buffer *in = &bufs[MTK_DIP_NODE_INPUT]->vb;
 		struct vb2_v4l2_buffer *out = &bufs[MTK_DIP_NODE_OUTPUT]->vb;
+		struct mtk_dip_buffer *previous = bufs[MTK_DIP_NODE_PREVIOUS];
 
+		pipe->blocks &= ~DIP_BLOCK_NR3D;
 		if (bufs[MTK_DIP_NODE_PARAMS])
-			mtk_dip_apply_params(dip, bufs[MTK_DIP_NODE_PARAMS]->params);
+			mtk_dip_apply_params(pipe, bufs[MTK_DIP_NODE_PARAMS]->params);
+		if (!previous)
+			pipe->blocks &= ~DIP_BLOCK_NR3D;
 
 		ret = pm_runtime_resume_and_get(dip->dev);
 		if (!ret) {
-			ret = mtk_dip_build(dip,
-					    vb2_dma_contig_plane_dma_addr(&in->vb2_buf, 0),
-					    vb2_dma_contig_plane_dma_addr(&out->vb2_buf, 0));
+			ret = mtk_dip_build(pipe, mtk_dip_buffer_addr(bufs[MTK_DIP_NODE_INPUT]),
+					    mtk_dip_buffer_addr(bufs[MTK_DIP_NODE_OUTPUT]),
+					    mtk_dip_buffer_addr(previous));
 			if (!ret)
 				ret = mtk_dip_run(dip);
 			/* Only losing power resets everything after an error */
@@ -568,11 +827,11 @@ static void mtk_dip_work(struct work_struct *work)
 		for (unsigned int i = 0; i < MTK_DIP_NUM_NODES; i++) {
 			if (!bufs[i])
 				continue;
-			bufs[i]->vb.sequence = dip->sequence;
+			bufs[i]->vb.sequence = pipe->sequence;
 			vb2_buffer_done(&bufs[i]->vb.vb2_buf,
 					ret ? VB2_BUF_STATE_ERROR : VB2_BUF_STATE_DONE);
 		}
-		dip->sequence++;
+		pipe->sequence++;
 	}
 }
 
@@ -606,6 +865,17 @@ static int mtk_dip_validate_ccm(struct device *dev,
 	return 0;
 }
 
+static int mtk_dip_validate_blc(struct device *dev,
+				const struct v4l2_isp_block_header *block)
+{
+	const struct mt6833_raw_params_blc *blc = (const void *)block;
+
+	if (block->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE)
+		return 0;
+
+	return max(max(blc->r, blc->gr), max(blc->gb, blc->b)) < 4095 ? 0 : -EINVAL;
+}
+
 static const struct v4l2_isp_params_block_type_info mtk_dip_params_info[] = {
 	[MT6833_DIP_PARAMS_DM] = { .size = sizeof(struct mt6833_dip_params_dm) },
 	[MT6833_DIP_PARAMS_CCM] = {
@@ -613,6 +883,16 @@ static const struct v4l2_isp_params_block_type_info mtk_dip_params_info[] = {
 		.block_validate = mtk_dip_validate_ccm,
 	},
 	[MT6833_DIP_PARAMS_GGM] = { .size = sizeof(struct mt6833_dip_params_ggm) },
+	[MT6833_DIP_PARAMS_YNR] = { .size = sizeof(struct mt6833_dip_params_ynr) },
+	[MT6833_DIP_PARAMS_EE] = { .size = sizeof(struct mt6833_dip_params_ee) },
+	[MT6833_DIP_PARAMS_CNR] = { .size = sizeof(struct mt6833_dip_params_cnr) },
+	[MT6833_DIP_PARAMS_COLOR] = { .size = sizeof(struct mt6833_dip_params_color) },
+	[MT6833_DIP_PARAMS_NR3D] = { .size = sizeof(struct mt6833_dip_params_nr3d) },
+	[MT6833_DIP_PARAMS_BLC] = {
+		.size = sizeof(struct mt6833_raw_params_blc),
+		.block_validate = mtk_dip_validate_blc,
+	},
+	[MT6833_DIP_PARAMS_WB] = { .size = sizeof(struct mt6833_raw_params_wb) },
 };
 
 static int mtk_dip_queue_setup(struct vb2_queue *vq, unsigned int *num_buffers,
@@ -651,10 +931,23 @@ static void mtk_dip_buf_cleanup(struct vb2_buffer *vb)
 	buf->params = NULL;
 }
 
+static bool mtk_dip_params_have_nr3d(const struct v4l2_isp_buffer *params)
+{
+	const struct v4l2_isp_block_header *header;
+
+	for (unsigned int offset = 0; offset < params->data_size; offset += header->size) {
+		header = (const void *)&params->data[offset];
+		if (header->type == MT6833_DIP_PARAMS_NR3D)
+			return !(header->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE);
+	}
+
+	return false;
+}
+
 static int mtk_dip_params_prepare(struct mtk_dip_node *node, struct vb2_buffer *vb)
 {
 	struct mtk_dip_buffer *buf = to_mtk_dip_buffer(vb);
-	struct device *dev = node->dip->dev;
+	struct device *dev = node->pipe->dip->dev;
 	int ret;
 
 	ret = v4l2_isp_params_validate_buffer_size(dev, vb, node->meta.buffersize);
@@ -663,8 +956,14 @@ static int mtk_dip_params_prepare(struct mtk_dip_node *node, struct vb2_buffer *
 
 	memcpy(buf->params, vb2_plane_vaddr(vb, 0), vb2_get_plane_payload(vb, 0));
 
-	return v4l2_isp_params_validate_buffer(dev, vb, buf->params, mtk_dip_params_info,
-					       ARRAY_SIZE(mtk_dip_params_info));
+	ret = v4l2_isp_params_validate_buffer(dev, vb, buf->params, mtk_dip_params_info,
+					      ARRAY_SIZE(mtk_dip_params_info));
+	if (ret)
+		return ret;
+
+	buf->wants_previous = mtk_dip_params_have_nr3d(buf->params);
+
+	return 0;
 }
 
 static int mtk_dip_buf_prepare(struct vb2_buffer *vb)
@@ -686,32 +985,42 @@ static int mtk_dip_buf_prepare(struct vb2_buffer *vb)
 static void mtk_dip_buf_queue(struct vb2_buffer *vb)
 {
 	struct mtk_dip_node *node = vb2_get_drv_priv(vb->vb2_queue);
-	struct mtk_dip *dip = node->dip;
+	struct mtk_dip_pipe *pipe = node->pipe;
+	struct mtk_dip *dip = pipe->dip;
 
 	scoped_guard(spinlock_irqsave, &dip->lock)
 		list_add_tail(&to_mtk_dip_buffer(vb)->list, &node->buffers);
-	queue_work(dip->wq, &dip->work);
+	queue_work(dip->wq, &pipe->work);
+}
+
+static bool mtk_dip_sizes_match(const struct mtk_dip_node *node)
+{
+	if (node->id == MTK_DIP_NODE_PARAMS)
+		return true;
+
+	for (unsigned int i = 0; i < MTK_DIP_NUM_NODES; i++) {
+		const struct mtk_dip_node *other = &node->pipe->nodes[i];
+
+		if (i != MTK_DIP_NODE_PARAMS && other->streaming &&
+		    (other->pix.width != node->pix.width ||
+		     other->pix.height != node->pix.height))
+			return false;
+	}
+
+	return true;
 }
 
 static int mtk_dip_start_streaming(struct vb2_queue *vq, unsigned int count)
 {
 	struct mtk_dip_node *node = vb2_get_drv_priv(vq);
-	struct mtk_dip *dip = node->dip;
-	const struct v4l2_pix_format *in = &dip->nodes[MTK_DIP_NODE_INPUT].pix;
-	const struct v4l2_pix_format *out = &dip->nodes[MTK_DIP_NODE_OUTPUT].pix;
-	bool sizes_match = in->width == out->width && in->height == out->height;
+	struct mtk_dip_pipe *pipe = node->pipe;
+	struct mtk_dip *dip = pipe->dip;
 	struct mtk_dip_buffer *buf, *tmp;
-	bool other_streaming;
 
 	guard(spinlock_irqsave)(&dip->lock);
 
-	other_streaming = (node->id == MTK_DIP_NODE_INPUT &&
-			   dip->nodes[MTK_DIP_NODE_OUTPUT].streaming) ||
-			  (node->id == MTK_DIP_NODE_OUTPUT &&
-			   dip->nodes[MTK_DIP_NODE_INPUT].streaming);
-
-	/* Whichever picture node starts second sees both formats fixed */
-	if (other_streaming && !sizes_match) {
+	/* Whichever picture node starts last sees all formats fixed */
+	if (!mtk_dip_sizes_match(node)) {
 		list_for_each_entry_safe(buf, tmp, &node->buffers, list) {
 			list_del(&buf->list);
 			vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_QUEUED);
@@ -720,7 +1029,7 @@ static int mtk_dip_start_streaming(struct vb2_queue *vq, unsigned int count)
 	}
 
 	node->streaming = true;
-	queue_work(dip->wq, &dip->work);
+	queue_work(dip->wq, &pipe->work);
 
 	return 0;
 }
@@ -728,16 +1037,17 @@ static int mtk_dip_start_streaming(struct vb2_queue *vq, unsigned int count)
 static void mtk_dip_stop_streaming(struct vb2_queue *vq)
 {
 	struct mtk_dip_node *node = vb2_get_drv_priv(vq);
-	struct mtk_dip *dip = node->dip;
+	struct mtk_dip_pipe *pipe = node->pipe;
+	struct mtk_dip *dip = pipe->dip;
 	struct mtk_dip_buffer *buf, *tmp;
 
 	scoped_guard(spinlock_irq, &dip->lock)
 		node->streaming = false;
-	flush_work(&dip->work);
+	flush_work(&pipe->work);
 
 	/* The next user starts from the defaults */
 	if (node->id == MTK_DIP_NODE_PARAMS)
-		mtk_dip_init_config(dip);
+		mtk_dip_init_config(pipe);
 
 	guard(spinlock_irq)(&dip->lock);
 	list_for_each_entry_safe(buf, tmp, &node->buffers, list) {
@@ -759,7 +1069,7 @@ static const struct vb2_ops mtk_dip_vb2_ops = {
 static const struct mtk_dip_format *mtk_dip_formats(struct mtk_dip_node *node,
 						    unsigned int *count)
 {
-	if (node->queue.is_output) {
+	if (node->id == MTK_DIP_NODE_INPUT) {
 		*count = ARRAY_SIZE(mtk_dip_raw_formats);
 		return mtk_dip_raw_formats;
 	}
@@ -772,6 +1082,7 @@ static const struct mtk_dip_format *mtk_dip_adjust(struct mtk_dip_node *node,
 						   struct v4l2_pix_format *pix)
 {
 	const struct mtk_dip_format *formats, *format;
+	bool raw = node->id == MTK_DIP_NODE_INPUT;
 	unsigned int count, stride;
 
 	formats = mtk_dip_formats(node, &count);
@@ -785,16 +1096,15 @@ static const struct mtk_dip_format *mtk_dip_adjust(struct mtk_dip_node *node,
 	v4l_bound_align_image(&pix->width, MTK_DIP_MIN_SIZE, MTK_DIP_MAX_WIDTH, 3,
 			      &pix->height, MTK_DIP_MIN_SIZE, MTK_DIP_MAX_HEIGHT,
 			      1, 0);
-	stride = node->queue.is_output ? pix->width * format->bits / 64 : pix->width;
+	stride = raw ? pix->width * format->bits / 64 : pix->width;
 	pix->bytesperline = ALIGN(clamp(pix->bytesperline, stride,
 					2 * MTK_DIP_MAX_WIDTH),
 				  MTK_DIP_STRIDE_ALIGN);
 	pix->sizeimage = pix->bytesperline * pix->height;
-	if (!node->queue.is_output)
+	if (!raw)
 		pix->sizeimage += pix->sizeimage / 2;
 	pix->field = V4L2_FIELD_NONE;
-	pix->colorspace = node->queue.is_output ? V4L2_COLORSPACE_RAW :
-						  V4L2_COLORSPACE_SRGB;
+	pix->colorspace = raw ? V4L2_COLORSPACE_RAW : V4L2_COLORSPACE_SRGB;
 	pix->ycbcr_enc = V4L2_YCBCR_ENC_601;
 	pix->quantization = V4L2_QUANTIZATION_FULL_RANGE;
 	pix->xfer_func = V4L2_XFER_FUNC_DEFAULT;
@@ -920,32 +1230,38 @@ static const struct {
 	u32 caps;
 } mtk_dip_node_info[MTK_DIP_NUM_NODES] = {
 	[MTK_DIP_NODE_INPUT] = {
-		.name = "mtk-dip input",
+		.name = "input",
 		.type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
 		.caps = V4L2_CAP_VIDEO_OUTPUT,
 	},
 	[MTK_DIP_NODE_OUTPUT] = {
-		.name = "mtk-dip output",
+		.name = "output",
 		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE,
 		.caps = V4L2_CAP_VIDEO_CAPTURE,
 	},
 	[MTK_DIP_NODE_PARAMS] = {
-		.name = "mtk-dip params",
+		.name = "params",
 		.type = V4L2_BUF_TYPE_META_OUTPUT,
 		.caps = V4L2_CAP_META_OUTPUT,
 	},
+	[MTK_DIP_NODE_PREVIOUS] = {
+		.name = "previous",
+		.type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
+		.caps = V4L2_CAP_VIDEO_OUTPUT,
+	},
 };
 
-static int mtk_dip_register_node(struct mtk_dip *dip, unsigned int id)
+static int mtk_dip_register_node(struct mtk_dip_pipe *pipe, unsigned int id)
 {
+	struct mtk_dip *dip = pipe->dip;
 	struct v4l2_pix_format pix = { .width = 1920, .height = 1080 };
-	struct mtk_dip_node *node = &dip->nodes[id];
+	struct mtk_dip_node *node = &pipe->nodes[id];
 	bool to_dip = id != MTK_DIP_NODE_OUTPUT;
 	struct video_device *vdev = &node->vdev;
 	struct vb2_queue *q = &node->queue;
 	int ret;
 
-	node->dip = dip;
+	node->pipe = pipe;
 	node->id = id;
 	INIT_LIST_HEAD(&node->buffers);
 	ret = devm_mutex_init(dip->dev, &node->lock);
@@ -971,7 +1287,8 @@ static int mtk_dip_register_node(struct mtk_dip *dip, unsigned int id)
 	node->meta.dataformat = V4L2_META_FMT_MT6833_DIP_PARAMS;
 	node->meta.buffersize = v4l2_isp_buffer_size(MT6833_DIP_PARAMS_MAX_SIZE);
 
-	strscpy(vdev->name, mtk_dip_node_info[id].name, sizeof(vdev->name));
+	snprintf(vdev->name, sizeof(vdev->name), "%s %s", pipe->name,
+		 mtk_dip_node_info[id].name);
 	vdev->fops = &mtk_dip_fops;
 	vdev->ioctl_ops = &mtk_dip_ioctl_ops;
 	vdev->release = video_device_release_empty;
@@ -993,11 +1310,11 @@ static int mtk_dip_register_node(struct mtk_dip *dip, unsigned int id)
 		return ret;
 
 	if (to_dip)
-		return media_create_pad_link(&vdev->entity, 0, &dip->entity, id,
+		return media_create_pad_link(&vdev->entity, 0, &pipe->entity, id,
 					     MEDIA_LNK_FL_ENABLED |
 					     MEDIA_LNK_FL_IMMUTABLE);
 
-	return media_create_pad_link(&dip->entity, id, &vdev->entity, 0,
+	return media_create_pad_link(&pipe->entity, id, &vdev->entity, 0,
 				     MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE);
 }
 
@@ -1022,6 +1339,8 @@ static void mtk_dip_init_hw(struct mtk_dip *dip)
 		u32 con[3];
 	} channels[] = {
 		{ DIP_IMGI, { 0x80000100, 0x01000100, 0x00ab008b } },
+		{ DIP_VIPI, { 0x80000080, 0x00800080, 0x00550045 } },
+		{ DIP_VIPBI, { 0x80000040, 0x00400040, 0x002b0023 } },
 		{ DIP_IMG3O, { 0x80000080, 0x00800080, 0x00550045 } },
 		{ DIP_IMG3BO, { 0x80000040, 0x00400040, 0x002b0023 } },
 	};
@@ -1032,7 +1351,7 @@ static void mtk_dip_init_hw(struct mtk_dip *dip)
 
 	writel(DIP_IRQ_CTL_WRITE_CLEAR, base + DIP_IRQ_CTL);
 	writel(DIP_QUEUE_CTL_EN | DIP_QUEUE_CTL_MODE, base + DIP_QUEUE_CTL);
-	writel(sizeof(dip->config->queue), base + DIP_QUEUE_SIZE);
+	writel(sizeof_field(struct mtk_dip_config, queue), base + DIP_QUEUE_SIZE);
 
 	for (unsigned int i = 0; i < ARRAY_SIZE(channels); i++)
 		for (unsigned int j = 0; j < 3; j++)
@@ -1056,12 +1375,41 @@ static int mtk_dip_runtime_resume(struct device *dev)
 
 static void mtk_dip_unregister(struct mtk_dip *dip)
 {
-	for (unsigned int i = 0; i < MTK_DIP_NUM_NODES; i++)
-		vb2_video_unregister_device(&dip->nodes[i].vdev);
+	for (unsigned int i = 0; i < MTK_DIP_NUM_PIPES; i++)
+		for (unsigned int j = 0; j < MTK_DIP_NUM_NODES; j++)
+			vb2_video_unregister_device(&dip->pipes[i].nodes[j].vdev);
 	media_device_unregister(&dip->mdev);
-	media_device_unregister_entity(&dip->entity);
+	for (unsigned int i = 0; i < MTK_DIP_NUM_PIPES; i++)
+		media_device_unregister_entity(&dip->pipes[i].entity);
 	v4l2_device_unregister(&dip->v4l2_dev);
 	media_device_cleanup(&dip->mdev);
+}
+
+static int mtk_dip_register_pipe(struct mtk_dip_pipe *pipe)
+{
+	int ret;
+
+	pipe->entity.name = pipe->name;
+	pipe->entity.obj_type = MEDIA_ENTITY_TYPE_BASE;
+	pipe->entity.function = MEDIA_ENT_F_PROC_VIDEO_ISP;
+	pipe->pads[MTK_DIP_NODE_INPUT].flags = MEDIA_PAD_FL_SINK;
+	pipe->pads[MTK_DIP_NODE_OUTPUT].flags = MEDIA_PAD_FL_SOURCE;
+	pipe->pads[MTK_DIP_NODE_PARAMS].flags = MEDIA_PAD_FL_SINK;
+	pipe->pads[MTK_DIP_NODE_PREVIOUS].flags = MEDIA_PAD_FL_SINK;
+	ret = media_entity_pads_init(&pipe->entity, MTK_DIP_NUM_NODES, pipe->pads);
+	if (ret)
+		return ret;
+	ret = media_device_register_entity(&pipe->dip->mdev, &pipe->entity);
+	if (ret)
+		return ret;
+
+	for (unsigned int i = 0; i < MTK_DIP_NUM_NODES; i++) {
+		ret = mtk_dip_register_node(pipe, i);
+		if (ret)
+			return ret;
+	}
+
+	return 0;
 }
 
 static int mtk_dip_register(struct mtk_dip *dip)
@@ -1078,21 +1426,8 @@ static int mtk_dip_register(struct mtk_dip *dip)
 		return ret;
 	}
 
-	dip->entity.name = "mtk-dip";
-	dip->entity.obj_type = MEDIA_ENTITY_TYPE_BASE;
-	dip->entity.function = MEDIA_ENT_F_PROC_VIDEO_ISP;
-	dip->pads[MTK_DIP_NODE_INPUT].flags = MEDIA_PAD_FL_SINK;
-	dip->pads[MTK_DIP_NODE_OUTPUT].flags = MEDIA_PAD_FL_SOURCE;
-	dip->pads[MTK_DIP_NODE_PARAMS].flags = MEDIA_PAD_FL_SINK;
-	ret = media_entity_pads_init(&dip->entity, MTK_DIP_NUM_NODES, dip->pads);
-	if (ret)
-		goto err_unregister;
-	ret = media_device_register_entity(&dip->mdev, &dip->entity);
-	if (ret)
-		goto err_unregister;
-
-	for (unsigned int i = 0; i < MTK_DIP_NUM_NODES; i++) {
-		ret = mtk_dip_register_node(dip, i);
+	for (unsigned int i = 0; i < MTK_DIP_NUM_PIPES; i++) {
+		ret = mtk_dip_register_pipe(&dip->pipes[i]);
 		if (ret)
 			goto err_unregister;
 	}
@@ -1108,6 +1443,27 @@ err_unregister:
 	return ret;
 }
 
+static int mtk_dip_init_pipe(struct mtk_dip *dip, unsigned int id)
+{
+	static const char * const names[MTK_DIP_NUM_PIPES] = {
+		[MTK_DIP_PIPE_PREVIEW] = "mtk-dip",
+		[MTK_DIP_PIPE_PHOTO] = "mtk-dip photo",
+	};
+	struct mtk_dip_pipe *pipe = &dip->pipes[id];
+
+	pipe->dip = dip;
+	pipe->name = names[id];
+	INIT_WORK(&pipe->work, mtk_dip_work);
+
+	pipe->config = dmam_alloc_coherent(dip->dev, sizeof(*pipe->config),
+					   &pipe->config_addr, GFP_KERNEL);
+	if (!pipe->config)
+		return -ENOMEM;
+	mtk_dip_init_config(pipe);
+
+	return 0;
+}
+
 static int mtk_dip_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -1121,7 +1477,6 @@ static int mtk_dip_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, dip);
 	spin_lock_init(&dip->lock);
 	init_completion(&dip->done);
-	INIT_WORK(&dip->work, mtk_dip_work);
 
 	dip->base = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(dip->base))
@@ -1144,11 +1499,11 @@ static int mtk_dip_probe(struct platform_device *pdev)
 		return ret;
 	vb2_dma_contig_set_max_seg_size(dev, UINT_MAX);
 
-	dip->config = dmam_alloc_coherent(dev, sizeof(*dip->config),
-					  &dip->config_addr, GFP_KERNEL);
-	if (!dip->config)
-		return -ENOMEM;
-	mtk_dip_init_config(dip);
+	for (unsigned int i = 0; i < MTK_DIP_NUM_PIPES; i++) {
+		ret = mtk_dip_init_pipe(dip, i);
+		if (ret)
+			return ret;
+	}
 
 	pm_runtime_set_autosuspend_delay(dev, MTK_DIP_AUTOSUSPEND_MS);
 	pm_runtime_use_autosuspend(dev);
@@ -1188,7 +1543,8 @@ static void mtk_dip_remove(struct platform_device *pdev)
 	struct mtk_dip *dip = platform_get_drvdata(pdev);
 
 	mtk_dip_unregister(dip);
-	cancel_work_sync(&dip->work);
+	for (unsigned int i = 0; i < MTK_DIP_NUM_PIPES; i++)
+		cancel_work_sync(&dip->pipes[i].work);
 	cmdq_pkt_destroy(dip->cmdq, &dip->pkt);
 	cmdq_mbox_destroy(dip->cmdq);
 }

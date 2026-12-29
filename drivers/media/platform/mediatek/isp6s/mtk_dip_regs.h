@@ -26,6 +26,8 @@
 
 /* Memory channels */
 #define DIP_IMGI			DIP_REG(0x0200)
+#define DIP_VIPI			DIP_REG(0x0800)
+#define DIP_VIPBI			DIP_REG(0x0830)
 #define DIP_IMG3O			DIP_REG(0x0890)
 #define DIP_IMG3BO			DIP_REG(0x0900)
 #define DIP_DMA_ADDR			0x00
@@ -41,6 +43,8 @@
 #define DIP_START_QUEUE0		BIT(0)
 #define DIP_RGB_EN1			DIP_REG(0x1010)
 #define DIP_RGB_EN1_UNPACK		BIT(0)
+#define DIP_RGB_EN1_OBC			BIT(5)
+#define DIP_RGB_EN1_WB			BIT(9)
 #define DIP_RGB_EN1_DM			BIT(12)
 #define DIP_RGB_EN1_SLK1		BIT(20)
 #define DIP_RGB_EN2			DIP_REG(0x1014)
@@ -49,22 +53,38 @@
 #define DIP_YUV_EN1			DIP_REG(0x1018)
 #define DIP_YUV_EN1_G2CX		BIT(0)
 #define DIP_YUV_EN1_C42			BIT(1)
+#define DIP_YUV_EN1_YNR			BIT(3)
+#define DIP_YUV_EN1_NDG1		BIT(4)
 #define DIP_YUV_EN1_C24D3		BIT(6)
 #define DIP_YUV_EN1_C2G			BIT(7)
 #define DIP_YUV_EN1_IGGM		BIT(8)
 #define DIP_YUV_EN1_GGM3		BIT(11)
 #define DIP_YUV_EN1_G2C			BIT(14)
 #define DIP_YUV_EN1_C42D2		BIT(15)
+#define DIP_YUV_EN1_EE			BIT(16)
+#define DIP_YUV_EN1_CNR			BIT(20)
+#define DIP_YUV_EN1_NDG2		BIT(21)
+#define DIP_YUV_EN1_COLOR		BIT(25)
 #define DIP_YUV_EN1_CRP			BIT(28)
 #define DIP_YUV_EN2			DIP_REG(0x101c)
+#define DIP_YUV_EN2_NR3D		BIT(0)
 #define DIP_YUV_EN2_CRSP		BIT(1)
 /* Three blocks behind CRSP without a known name */
 #define DIP_YUV_EN2_OUTPUT		GENMASK(4, 2)
+/* The unpackers of the previous picture */
+#define DIP_YUV_EN2_UNPACK_PREV		GENMASK(20, 19)
+#define DIP_YUV_EN2_C02D1		BIT(23)
+#define DIP_YUV_EN2_SLK2		BIT(24)
+#define DIP_YUV_EN2_SLK3		BIT(25)
+#define DIP_YUV_EN2_SLK4		BIT(26)
+#define DIP_YUV_EN2_SLK5		BIT(27)
 #define DIP_YUV_EN3			DIP_REG(0x1020)
 #define DIP_DMA_EN1			DIP_REG(0x1024)
 #define DIP_DMA_EN1_IMGI		BIT(0)
 #define DIP_DMA_EN1_ALWAYS		BIT(29)
 #define DIP_DMA_EN2			DIP_REG(0x1028)
+#define DIP_DMA_EN2_VIPI		BIT(0)
+#define DIP_DMA_EN2_VIPBI		BIT(1)
 #define DIP_DMA_EN2_IMG3O		BIT(3)
 #define DIP_DMA_EN2_IMG3BO		BIT(4)
 #define DIP_MUX_SEL1			DIP_REG(0x1040)
@@ -72,8 +92,11 @@
 #define DIP_MUX_SEL1_BAYER		0x4000
 #define DIP_MUX_SEL2			DIP_REG(0x1044)
 #define DIP_MUX_SEL2_NO_NR3D		0x14000
+#define DIP_MUX_SEL2_NR3D		0x14500
 #define DIP_FMT_SEL1			DIP_REG(0x1050)
 #define DIP_FMT_SEL1_RAW10		9
+#define DIP_FMT_SEL1_PREV		GENMASK(16, 12)
+#define DIP_FMT_SEL1_PREV_2_PLANES	3
 #define DIP_FMT_SEL2			DIP_REG(0x1054)
 #define DIP_FMT_SEL2_UNUSED		9
 #define DIP_FMT_SEL2_OUT		GENMASK(16, 12)
@@ -105,7 +128,24 @@
 /* Blocks */
 #define DIP_UNPACK_CTL			DIP_REG(0x2000)
 #define DIP_UNPACK_OFFSET		DIP_REG(0x2004)
+/* Black level. The registers are the same as in the raw unit. */
+#define DIP_OBC				0x2200
+#define DIP_OBC_WORDS			28
+#define DIP_OBC_DBS			1
+#define DIP_OBC_GRAY_BLEND(n)		(2 + (n))
+/* Copies of the white balance, and the inverse */
+#define DIP_OBC_WB(n)			(17 + (n))
+#define DIP_OBC_WB_ONE			0x200
+#define DIP_OBC_GAIN_RB			21
+#define DIP_OBC_GAIN_G			22
+#define DIP_OBC_GAIN_ONE		512
+#define DIP_OBC_OFFSET(n)		(23 + (n))
+#define DIP_OBC_OFFSET_MASK		GENMASK(21, 0)
+#define DIP_WB				0x2380
+#define DIP_WB_WORDS			3
 #define DIP_DM				0x25c0
+#define DIP_DM_INPUT			13
+#define DIP_DM_INPUT_FULL_G		BIT(10)
 #define DIP_SLK1			0x2640
 #define DIP_CCM				0x3040
 /* Of a matrix: two coefficients per word, the third of a row alone */
@@ -118,6 +158,20 @@
 #define DIP_IMGI_CTL(n)			DIP_REG(0x4000 + 4 * (n))
 #define DIP_G2CX			0x4180
 #define DIP_C42_CTL(n)			DIP_REG(0x41c0 + 4 * (n))
+#define DIP_SLK2			0x4240
+#define DIP_NDG1			0x4280
+#define DIP_NDG_WORDS			6
+#define DIP_YNR				0x4300
+/* The word after the tables */
+#define DIP_YNR_CTL			256
+#define DIP_YNR_CTL_TONE_MAP		BIT(20)
+#define DIP_C02D1_CTL(n)		DIP_REG(0x4900 + 4 * (n))
+#define DIP_C02D1_CTL_EN		BIT(0)
+#define DIP_C02D1_CROP_X		DIP_REG(0x4908)
+#define DIP_C02D1_CROP_Y		DIP_REG(0x490c)
+/* Of the previous picture, for luma and chroma */
+#define DIP_UNPACK_PREV_CTL(n)		DIP_REG(0x4940 + 0x40 * (n))
+#define DIP_UNPACK_PREV_OFFSET(n)	DIP_REG(0x4944 + 0x40 * (n))
 #define DIP_C24D3_CTL			DIP_REG(0x5040)
 #define DIP_C2G				0x5080
 #define DIP_IGGM			0x50c0
@@ -125,6 +179,24 @@
 #define DIP_G2C				0x6180
 #define DIP_C42D2_CTL			DIP_REG(0x61c0)
 #define DIP_CHROMA_EDGES		GENMASK(3, 0)
+#define DIP_EE				0x6200
+#define DIP_SLK4			0x62c0
+#define DIP_CNR				0x63c0
+#define DIP_SLK3			0x64c0
+#define DIP_NDG2			0x6500
+#define DIP_COLOR			0x6640
+#define DIP_NR3D			0x7000
+/* Words of NR3D that depend on the picture */
+#define DIP_NR3D_SL2			3
+#define DIP_NR3D_SL2_OFF		BIT(20)
+#define DIP_NR3D_SIZE			5
+#define DIP_NR3D_LIMITS			25
+#define DIP_NR3D_COUNTERS		27
+#define DIP_NR3D_COUNTER(n)		(26 - 6 * (n))
+#define DIP_NR3D_COUNTER_LIMIT(n)	(20 - 6 * (n))
+#define DIP_NR3D_COUNTER_MASK		GENMASK(5, 0)
+#define DIP_NR3D_NUM_COUNTERS		4
+#define DIP_SLK5			0x7600
 #define DIP_CRSP_CTL			DIP_REG(0x7680)
 #define DIP_CRSP_CTL_DEFAULT		0x80000002
 #define DIP_CRSP_OUT_IMG		DIP_REG(0x7684)

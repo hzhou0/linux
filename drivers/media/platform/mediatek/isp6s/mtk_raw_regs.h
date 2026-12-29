@@ -181,6 +181,8 @@
 #define RAW_FBC_AAHO			0x0ea8
 #define RAW_FBC_CTL1_MODE		BIT(11)
 #define RAW_FBC_CTL1_EN			BIT(15)
+#define RAW_FBC_CTL2			0x0004
+#define RAW_FBC_CTL2_BUFFERS		GENMASK(23, 16)
 
 /* Timing generator */
 #define RAW_TG_SEN_MODE			0x1f00

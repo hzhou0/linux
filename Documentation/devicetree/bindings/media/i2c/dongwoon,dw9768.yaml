@@ -22,6 +22,7 @@ properties:
   compatible:
     enum:
       - dongwoon,dw9768 # for DW9768 VCM
+      - giantec,gt9764  # for GT9764 VCM
       - giantec,gt9769  # for GT9769 VCM
 
   reg:
@@ -49,11 +50,12 @@ properties:
   dongwoon,aac-timing:
     description:
       Number of AAC Timing count that controlled by one 6-bit period of
-      vibration register AACT[5:0], the unit of which is 100 us.
+      vibration register AACT[5:0], the unit of which is 100 us. The register
+      of the GT9764 has 8 bits.
     $ref: /schemas/types.yaml#/definitions/uint32
     default: 0x20
     minimum: 0x00
-    maximum: 0x3f
+    maximum: 0xff
 
   dongwoon,clock-presc:
     description:

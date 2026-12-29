@@ -43,6 +43,7 @@
 #define TDR2_NDG			BIT(24)
 #define TDR2_NDG2			BIT(25)
 #define TDR2_NR3D			BIT(26)
+#define TDR2_OBC			BIT(27)
 #define TDR3_PAK6			BIT(2)
 #define TDR3_PAK7			BIT(3)
 #define TDR3_PAK8			BIT(4)
@@ -59,6 +60,7 @@
 #define TDR4_VIPBI			BIT(22)
 #define TDR4_VIPCI			BIT(23)
 #define TDR4_VIPI			BIT(24)
+#define TDR4_WB				BIT(25)
 #define TDR4_YNR			BIT(28)
 #define TDR5_TDRSVP			BIT(1)
 #define TDR5_TDRSVP2			BIT(2)
@@ -73,7 +75,6 @@
 #define TDR_EDGE_TOP_BOTTOM		GENMASK(3, 2)
 
 #define DIP_SLK_FRAC_BITS		11
-#define DIP_NDG_ALIGN			16
 #define DIP_OUT_ALIGN			16
 /* The unpacker does not skip bits, so strips start on whole words */
 #define DIP_IN_ALIGN			16
@@ -81,6 +82,7 @@
 #define DIP_DMA_ALIGN			4
 
 enum mtk_dip_stage {
+	DIP_OBC,
 	DIP_DM,
 	DIP_C42,
 	DIP_YNR,
@@ -100,6 +102,7 @@ static const struct {
 	u8 left;
 	u8 right;
 } mtk_dip_stages[DIP_NUM_STAGES] = {
+	[DIP_OBC] = { DIP_BLOCK_OBC, 6, 6 },
 	[DIP_DM] = { 0, 4, 4 },
 	[DIP_C42] = { 0, 2, 0 },
 	[DIP_YNR] = { DIP_BLOCK_YNR, 20, 20 },
@@ -210,6 +213,8 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 	bool cnr = pic->blocks & DIP_BLOCK_CNR;
 	bool color = pic->blocks & DIP_BLOCK_COLOR;
 	bool nr3d = pic->blocks & DIP_BLOCK_NR3D;
+	bool obc = pic->blocks & DIP_BLOCK_OBC;
+	bool wb = pic->blocks & DIP_BLOCK_WB;
 	bool planes = pic->blocks & DIP_OUTPUT_3_PLANES;
 	unsigned int out_width = mtk_dip_width(&strip->out);
 	unsigned int height = pic->height;
@@ -242,14 +247,15 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 	words[2] = TDR2_G2C | TDR2_G2CX | TDR2_GGM | TDR2_GGM3 | TDR2_IGGM |
 		   TDR2_IMG3BO | (planes ? TDR2_IMG3CO : 0) | TDR2_IMG3O |
 		   TDR2_IMGI | (ynr ? TDR2_NDG : 0) |
-		   (cnr ? TDR2_NDG2 : 0) | (nr3d ? TDR2_NR3D : 0);
+		   (cnr ? TDR2_NDG2 : 0) | (nr3d ? TDR2_NR3D : 0) |
+		   (obc ? TDR2_OBC : 0);
 	words[3] = TDR3_PAK6 | TDR3_PAK7 | (planes ? TDR3_PAK8 : 0) |
 		   TDR3_PLNW1 | TDR3_SLK1 | (ynr ? TDR3_SLK2 : 0) |
 		   (cnr ? TDR3_SLK3 : 0) | (ee ? TDR3_SLK4 : 0) |
 		   (nr3d ? TDR3_SLK5 : 0);
-	words[4] = TDR4_UNP | (ynr ? TDR4_YNR : 0) |
-		   (nr3d ? TDR4_UNP9 | TDR4_UNP10 | TDR4_UNP11 | TDR4_VIPI |
-			   TDR4_VIPBI | TDR4_VIPCI : 0);
+	words[4] = TDR4_UNP | (wb ? TDR4_WB : 0) | (ynr ? TDR4_YNR : 0) |
+		   (nr3d ? TDR4_UNP9 | TDR4_UNP10 | TDR4_VIPI | TDR4_VIPBI : 0) |
+		   (nr3d && planes ? TDR4_UNP11 | TDR4_VIPCI : 0);
 	words[5] = TDR5_TDRSVP | TDR5_TDRSVP2;
 	t.count = TDR_HEADER_WORDS;
 
@@ -298,6 +304,8 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 		mtk_dip_add_pair(&t, mtk_dip_width(&in[DIP_NR3D]), height);
 		mtk_dip_add_pair(&t, in[DIP_NR3D].start, 0);
 	}
+	if (obc)
+		mtk_dip_add_pair(&t, 0, edge);
 	mtk_dip_add_slk(&t, &out[DIP_DM], height);
 	if (ynr)
 		mtk_dip_add_slk(&t, &in[DIP_YNR], height);
@@ -315,17 +323,20 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 	}
 	if (nr3d)
 		mtk_dip_add_slk(&t, &in[DIP_NR3D], height);
-	for (unsigned int i = 0; i < 3; i++)
-		mtk_dip_add(&t, 0);	/* PLNW1 */
 	mtk_dip_add_unpacker(&t, &strip->in, pic->bits_per_pixel);
 	if (nr3d) {
-		chroma.start = in[DIP_NR3D].start / 2;
-		chroma.end = in[DIP_NR3D].end / 2;
-		mtk_dip_add_unpacker(&t, &chroma, 8);
+		/* The previous picture has the same planes as the output */
+		chroma = in[DIP_NR3D];
+		if (planes) {
+			chroma.start /= 2;
+			chroma.end /= 2;
+			mtk_dip_add_unpacker(&t, &chroma, 8);
+		}
 		mtk_dip_add_unpacker(&t, &chroma, 8);
 		mtk_dip_add_unpacker(&t, &in[DIP_NR3D], 8);
 		mtk_dip_add_input(&t, &chroma, 8, height / 2);
-		mtk_dip_add_input(&t, &chroma, 8, height / 2);
+		if (planes)
+			mtk_dip_add_input(&t, &chroma, 8, height / 2);
 		mtk_dip_add_input(&t, &in[DIP_NR3D], 8, height);
 	}
 	if (ynr)
@@ -365,17 +376,26 @@ int mtk_dip_cut_strips(const struct mtk_dip_picture *pic,
 
 	for (unsigned int i = 0; i < max_strips; i++) {
 		struct mtk_dip_strip *strip = &strips[i];
+		int max_input = DIP_STRIP_MAX_INPUT;
+
+		if (pic->blocks & DIP_BLOCK_NR3D) {
+			max_input = DIP_STRIP_MAX_NR3D;
+			if (next)
+				max_input += left - mtk_dip_stages[DIP_NR3D].left;
+			max_input = min(ALIGN_DOWN(max_input, DIP_IN_ALIGN),
+					DIP_STRIP_MAX_INPUT);
+		}
 
 		strip->out.start = next;
 		strip->in.start = next ? ALIGN_DOWN(next - (int)left, (int)align) : 0;
-		if (width - strip->in.start <= DIP_STRIP_MAX_INPUT &&
+		if (width - strip->in.start <= max_input &&
 		    width - next <= DIP_STRIP_MAX_OUTPUT) {
 			strip->in.end = width - 1;
 			strip->out.end = width - 1;
 			return i + 1;
 		}
 
-		strip->in.end = min(strip->in.start + DIP_STRIP_MAX_INPUT, width) - 1;
+		strip->in.end = min(strip->in.start + max_input, width) - 1;
 		next = ALIGN_DOWN(strip->in.end + 1 - (int)right, DIP_OUT_ALIGN);
 		next = min(next, strip->out.start + DIP_STRIP_MAX_OUTPUT);
 		strip->out.end = next - 1;
