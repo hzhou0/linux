@@ -92,7 +92,7 @@ from the [MT6833-Mainline](https://github.com/MT6833-Mainline/linux-mt6833) tree
 | File | Purpose |
 |---|---|
 | `drivers/gpu/drm/panel/panel-tianma-ft8722.c` | Screen, 1080x2400 at 60 and 90 Hz |
-| `drivers/input/touchscreen/ft8722.c` | Touch. Loads the chip's firmware at each start |
+| `drivers/input/touchscreen/ft8722.c` | Touch and double tap to wake. Loads the chip's firmware at each start, and again when the screen turns on or off |
 | `drivers/video/backlight/ktd3137-camellia.c` | Backlight |
 | `drivers/iio/accel/icm40607.c` | Accelerometer |
 | `drivers/power/supply/mt6359-fuel-gauge.c` | Battery level |

@@ -488,16 +488,19 @@
 	touchscreen@0 {
 		compatible = "focaltech,ft8722";
 		reg = <0>;
+		interrupts-extended = <&pio 14 IRQ_TYPE_EDGE_FALLING>;
 		spi-max-frequency = <6000000>;
 		spi-cs-setup-delay-ns = <183>;
 		spi-cs-hold-delay-ns = <183>;
 		spi-cs-inactive-delay-ns = <183>;
 		reset-gpios = <&pio 15 GPIO_ACTIVE_LOW>;
-		irq-gpios = <&pio 14 GPIO_ACTIVE_LOW>;
 		firmware-name = "focaltech_ts_fw_tianma.bin";
 		panel = <&panel>;
+		vddneg-supply = <&panel_vneg>;
+		vddpos-supply = <&panel_vpos>;
 		touchscreen-size-x = <1080>;
 		touchscreen-size-y = <2400>;
+		wakeup-source;
 	};
 };
 
