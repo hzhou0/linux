@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VIDEO_MEDIATEK_SENINF
+	tristate "MediaTek MT6833 sensor interface driver"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on VIDEO_DEV && OF && PM
+	select GENERIC_PHY
+	select GENERIC_PHY_MIPI_DPHY
+	select MEDIA_CONTROLLER
+	select V4L2_FWNODE
+	select VIDEO_V4L2_SUBDEV_API
+	help
+	  This driver supports the CSI-2 receivers of the MediaTek MT6833, which
+	  connect the camera sensors to the image processor.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called mtk-seninf.
+
+config VIDEO_MEDIATEK_RAW
+	tristate "MediaTek MT6833 raw unit driver"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on VIDEO_DEV && OF && PM
+	select MEDIA_CONTROLLER
+	select V4L2_FWNODE
+	select V4L2_ISP
+	select VIDEOBUF2_DMA_CONTIG
+	select VIDEOBUF2_VMALLOC
+	select VIDEO_V4L2_SUBDEV_API
+	help
+	  This driver supports the raw unit of the MediaTek MT6833, the first
+	  stage of its image processor. It writes the sensor's pictures to
+	  memory, in full and scaled down, and gathers statistics.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called mtk-raw.
+
+config VIDEO_MEDIATEK_DIP
+	tristate "MediaTek MT6833 image processor stage 2 driver"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on MTK_CMDQ
+	depends on VIDEO_DEV && OF && PM
+	select MEDIA_CONTROLLER
+	select V4L2_ISP
+	select VIDEOBUF2_DMA_CONTIG
+	select VIDEOBUF2_VMALLOC
+	help
+	  This driver supports the DIP of the MediaTek MT6833, the second stage
+	  of its image processor. It reads raw pictures from memory and writes
+	  YUV.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called mtk-dip.

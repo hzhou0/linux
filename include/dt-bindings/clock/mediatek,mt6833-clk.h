@@ -553,21 +553,19 @@
 
 #define CLK_CAM_M_LARB13		0
 #define CLK_CAM_M_LARB14		1
-#define CLK_CAM_M_RESERVED0		2
-#define CLK_CAM_M_CAM			3
-#define CLK_CAM_M_CAMTG			4
-#define CLK_CAM_M_SENINF		5
-#define CLK_CAM_M_CAMSV1		6
-#define CLK_CAM_M_CAMSV2		7
-#define CLK_CAM_M_CAMSV3		8
-#define CLK_CAM_M_CCU0			9
-#define CLK_CAM_M_CCU1			10
-#define CLK_CAM_M_MRAW0			11
-#define CLK_CAM_M_RESERVED2		12
-#define CLK_CAM_M_FAKE_ENG		13
-#define CLK_CAM_M_CCU_GALS		14
-#define CLK_CAM_M_CAM2MM_GALS		15
-#define CLK_CAM_M_NR_CLK		16
+#define CLK_CAM_M_CAM			2
+#define CLK_CAM_M_CAMTG			3
+#define CLK_CAM_M_SENINF		4
+#define CLK_CAM_M_CAMSV1		5
+#define CLK_CAM_M_CAMSV2		6
+#define CLK_CAM_M_CAMSV3		7
+#define CLK_CAM_M_CCU0			8
+#define CLK_CAM_M_CCU1			9
+#define CLK_CAM_M_MRAW0			10
+#define CLK_CAM_M_FAKE_ENG		11
+#define CLK_CAM_M_CCU_GALS		12
+#define CLK_CAM_M_CAM2MM_GALS		13
+#define CLK_CAM_M_NR_CLK		14
 
 /* CAMSYS_RAWA */
 

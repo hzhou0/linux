@@ -340,6 +340,11 @@
 };
 
 /* The radio driver sets these between 2.8 V and 3.5 V. */
+&mt6359_vcamio_ldo_reg {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+
 &mt6359_vcn33_1_ldo_reg {
 	regulator-min-microvolt = <2800000>;
 	regulator-max-microvolt = <3500000>;
@@ -462,6 +467,19 @@
 	status = "okay";
 };
 
+&raw_a {
+	status = "okay";
+};
+
+&seninf {
+	status = "okay";
+};
+
+&seninf_in1 {
+	data-lanes = <1 2 3 4>;
+	remote-endpoint = <&rear_camera_out>;
+};
+
 &spi2 {
 	mediatek,pad-select = <0>;
 	pinctrl-names = "default";
@@ -501,6 +519,78 @@
 		touchscreen-size-x = <1080>;
 		touchscreen-size-y = <2400>;
 		wakeup-source;
+	};
+};
+
+&i2c2 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2_pins>;
+	status = "okay";
+
+	camera@10 {
+		compatible = "ovti,ov48b";
+		reg = <0x10>;
+		clocks = <&topckgen CLK_TOP_CAMTG2_SEL>;
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG2_SEL>;
+		assigned-clock-parents = <&topckgen CLK_TOP_TCK_26M_MX9>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&rear_camera_pins>;
+		reset-gpios = <&pio 56 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
+		avdd-supply = <&cam_avdd1>;
+		dvdd-supply = <&cam_dvdd1>;
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			rear_camera_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <595000000>;
+				remote-endpoint = <&seninf_in1>;
+			};
+		};
+	};
+};
+
+&i2c4 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c4_pins>;
+	status = "okay";
+};
+
+&i2c7 {
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7_pins>;
+	status = "okay";
+
+	regulator@28 {
+		compatible = "willsemi,wl2866d";
+		reg = <0x28>;
+
+		regulators {
+			cam_dvdd1: dvdd1 {
+				regulator-min-microvolt = <1152000>;
+				regulator-max-microvolt = <1152000>;
+			};
+
+			cam_dvdd2: dvdd2 {
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+			};
+
+			cam_avdd1: avdd1 {
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			cam_avdd2: avdd2 {
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+		};
 	};
 };
 
@@ -721,6 +811,26 @@
 		};
 	};
 
+	rear_camera_pins: rear-camera-pins {
+		pins {
+			pinmux = <PINMUX_GPIO50__FUNC_CMMCLK1>;
+		};
+	};
+
+	i2c2_pins: i2c2-pins {
+		pins {
+			pinmux = <PINMUX_GPIO101__FUNC_SCL2>,
+				 <PINMUX_GPIO102__FUNC_SDA2>;
+		};
+	};
+
+	i2c4_pins: i2c4-pins {
+		pins {
+			pinmux = <PINMUX_GPIO105__FUNC_SCL4>,
+				 <PINMUX_GPIO106__FUNC_SDA4>;
+		};
+	};
+
 	i2c5_pins: i2c5-pins {
 		pins {
 			pinmux = <PINMUX_GPIO107__FUNC_SCL5>,
@@ -732,6 +842,13 @@
 		pins {
 			pinmux = <PINMUX_GPIO109__FUNC_SCL6>,
 				 <PINMUX_GPIO110__FUNC_SDA6>;
+		};
+	};
+
+	i2c7_pins: i2c7-pins {
+		pins {
+			pinmux = <PINMUX_GPIO111__FUNC_SCL7>,
+				 <PINMUX_GPIO112__FUNC_SDA7>;
 		};
 	};
 

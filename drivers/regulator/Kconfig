@@ -1899,6 +1899,14 @@ config REGULATOR_WM8400
 	  This driver provides support for the voltage regulators of the
 	  WM8400 AudioPlus PMIC.
 
+config REGULATOR_WL2866D
+	tristate "Willsemi WL2866D regulator driver"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  This driver supports the Willsemi WL2866D, which has two digital and
+	  two analog LDOs for camera modules.
+
 config REGULATOR_WM8994
 	tristate "Wolfson Microelectronics WM8994 CODEC"
 	depends on MFD_WM8994

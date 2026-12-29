@@ -600,6 +600,17 @@ config VIDEO_OV4689
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov4689.
 
+config VIDEO_OV48B
+	tristate "OmniVision OV48B sensor support"
+	depends on GPIOLIB
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the OmniVision OV48B
+	  camera, a 48 megapixel sensor with a 4-cell color filter.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called ov48b.
+
 config VIDEO_OV5640
 	tristate "OmniVision OV5640 sensor support"
 	depends on OF
