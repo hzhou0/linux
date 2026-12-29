@@ -699,7 +699,7 @@ static const struct mtk_cpufreq_platform_data mt6833_platform_data = {
 	.proc_max_volt = 1000000,
 	.sram_min_volt = 750000,
 	.sram_max_volt = 1000000,
-	.ccifreq_supported = false,
+	.ccifreq_supported = true,
 };
 
 static const struct mtk_cpufreq_platform_data mt7622_platform_data = {

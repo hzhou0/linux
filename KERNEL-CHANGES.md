@@ -28,6 +28,7 @@ behave as before.
 | File | Entry |
 |---|---|
 | `drivers/cpufreq/mediatek-cpufreq.c`, `cpufreq-dt-platdev.c` | CPU voltage limits, and which cpufreq driver to use |
+| `drivers/devfreq/mtk-cci-devfreq.c` | Voltage limits of the bus between the CPU clusters (CCI) |
 | `drivers/gpu/drm/mediatek/mtk_drm_drv.c` | Order of the display blocks |
 | `drivers/gpu/drm/panfrost/panfrost_drv.c` | Mali-G57 with two power domains |
 | `drivers/memory/mtk-smi.c` | Bus priorities of the display, camera and video blocks |
