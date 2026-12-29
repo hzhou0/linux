@@ -354,7 +354,47 @@
 	regulator-always-on;
 };
 
-/* VGPU11 and VPROC2 power the CPU clusters, and there is no cpufreq user yet. */
+&cpu0 {
+	proc-supply = <&mt6359_vproc2_buck_reg>;
+	sram-supply = <&mt6359_vsram_proc2_ldo_reg>;
+};
+
+&cpu1 {
+	proc-supply = <&mt6359_vproc2_buck_reg>;
+	sram-supply = <&mt6359_vsram_proc2_ldo_reg>;
+};
+
+&cpu2 {
+	proc-supply = <&mt6359_vproc2_buck_reg>;
+	sram-supply = <&mt6359_vsram_proc2_ldo_reg>;
+};
+
+&cpu3 {
+	proc-supply = <&mt6359_vproc2_buck_reg>;
+	sram-supply = <&mt6359_vsram_proc2_ldo_reg>;
+};
+
+&cpu4 {
+	proc-supply = <&mt6359_vproc2_buck_reg>;
+	sram-supply = <&mt6359_vsram_proc2_ldo_reg>;
+};
+
+&cpu5 {
+	proc-supply = <&mt6359_vproc2_buck_reg>;
+	sram-supply = <&mt6359_vsram_proc2_ldo_reg>;
+};
+
+&cpu6 {
+	proc-supply = <&mt6359_vgpu11_buck_reg>;
+	sram-supply = <&mt6359_vsram_proc1_ldo_reg>;
+};
+
+&cpu7 {
+	proc-supply = <&mt6359_vgpu11_buck_reg>;
+	sram-supply = <&mt6359_vsram_proc1_ldo_reg>;
+};
+
+/* VGPU11 and VPROC2 power the CPU clusters. */
 &mt6359_vgpu11_buck_reg {
 	regulator-always-on;
 };

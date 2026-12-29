@@ -27,6 +27,7 @@ behave as before.
 
 | File | Entry |
 |---|---|
+| `drivers/cpufreq/mediatek-cpufreq.c`, `cpufreq-dt-platdev.c` | CPU voltage limits, and which cpufreq driver to use |
 | `drivers/gpu/drm/mediatek/mtk_drm_drv.c` | Order of the display blocks |
 | `drivers/gpu/drm/panfrost/panfrost_drv.c` | Mali-G57 with two power domains |
 | `drivers/memory/mtk-smi.c` | Bus priorities of the display, camera and video blocks |
@@ -74,6 +75,7 @@ One or a few lines each, to build the new files below.
 | `drivers/clk/mediatek/clk-mt6833-infra.c` | Bus and peripheral clocks |
 | `drivers/clk/mediatek/clk-mt6833-audsys.c` | Audio clocks |
 | `drivers/clk/mediatek/clk-mt6833-imp_iic_wrap.c` | I2C clocks |
+| `drivers/clk/mediatek/clk-mt6833-mcu.c` | CPU and CCI clock switches |
 | `drivers/clk/mediatek/clk-mt6833-mfgcfg.c` | GPU clock |
 | `drivers/clk/mediatek/clk-mt6833-mm.c` | Display clocks |
 | `drivers/pinctrl/mediatek/pinctrl-mt6833.c`, `pinctrl-mtk-mt6833.h` | Pins |

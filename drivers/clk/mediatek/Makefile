@@ -37,6 +37,7 @@ obj-$(CONFIG_COMMON_CLK_MT6797_VENCSYS) += clk-mt6797-venc.o
 obj-$(CONFIG_COMMON_CLK_MT6833) += clk-mt6833-apmixed.o clk-mt6833-infra.o clk-mt6833-topckgen.o
 obj-$(CONFIG_COMMON_CLK_MT6833_AUDIO) += clk-mt6833-audsys.o
 obj-$(CONFIG_COMMON_CLK_MT6833_IMP_IIC_WRAP) += clk-mt6833-imp_iic_wrap.o
+obj-$(CONFIG_COMMON_CLK_MT6833_MCUSYS) += clk-mt6833-mcu.o
 obj-$(CONFIG_COMMON_CLK_MT6833_MFGSYS) += clk-mt6833-mfgcfg.o
 obj-$(CONFIG_COMMON_CLK_MT6833_MMSYS_CONFIG) += clk-mt6833-mm.o
 obj-$(CONFIG_COMMON_CLK_MT2701) += clk-mt2701.o

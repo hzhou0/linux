@@ -54,6 +54,15 @@
 			_tuner_en_reg, _tuner_en_bit, _pcw_reg,		\
 			_pcw_shift, _pcwbits, NULL)			\
 
+static const struct mtk_pll_div_table armpll_div_table[] = {
+	{ 0, 3800UL * MHZ },
+	{ 1, 1700 * MHZ },
+	{ 2,  850 * MHZ },
+	{ 3,  425 * MHZ },
+	{ 4,  212500000 },
+	{ }
+};
+
 /* MFGPLL uses a /4 post-divider through 950 MHz. */
 static const struct mtk_pll_div_table mfgpll_div_table[] = {
 	{ 0, 3800UL * MHZ },
@@ -65,27 +74,27 @@ static const struct mtk_pll_div_table mfgpll_div_table[] = {
 };
 
 static const struct mtk_pll_data plls[] = {
-	PLL(CLK_APMIXED_ARMPLL_LL, "armpll_ll", 0x0208,
+	PLL_B(CLK_APMIXED_ARMPLL_LL, "armpll_ll", 0x0208,
 		0x0208, 0x00000001,
 		0x0214,
 		PLL_AO, BIT(0),
 		0x020c, 24,
 		0, 0, 0,
-		0x020c, 0, 22),
-	PLL(CLK_APMIXED_ARMPLL_BL0, "armpll_bl0", 0x0218,
+		0x020c, 0, 22, armpll_div_table),
+	PLL_B(CLK_APMIXED_ARMPLL_BL0, "armpll_bl0", 0x0218,
 		0x0218, 0x00000001,
 		0x0224,
 		PLL_AO, BIT(0),
 		0x021c, 24,
 		0, 0, 0,
-		0x021c, 0, 22),
-	PLL(CLK_APMIXED_CCIPLL, "ccipll", 0x0258,
+		0x021c, 0, 22, armpll_div_table),
+	PLL_B(CLK_APMIXED_CCIPLL, "ccipll", 0x0258,
 		0x0258, 0x00000001,
 		0x0264,
 		PLL_AO, BIT(0),
 		0x025c, 24,
 		0, 0, 0,
-		0x025c, 0, 22),
+		0x025c, 0, 22, armpll_div_table),
 	PLL(CLK_APMIXED_MPLL, "mpll", 0x0390,
 		0x0390, 0x00000001,
 		0x039c,

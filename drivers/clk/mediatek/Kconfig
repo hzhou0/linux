@@ -393,6 +393,12 @@ config COMMON_CLK_MT6833_IMP_IIC_WRAP
 	help
 	  This driver supports MediaTek MT6833 imp_iic_wrap clocks.
 
+config COMMON_CLK_MT6833_MCUSYS
+	tristate "Clock driver for MediaTek MT6833 mcusys"
+	depends on COMMON_CLK_MT6833
+	help
+	  This driver supports MediaTek MT6833 mcusys clocks.
+
 config COMMON_CLK_MT6833_MFGSYS
 	tristate "Clock driver for MediaTek MT6833 mfgsys"
 	depends on COMMON_CLK_MT6833
