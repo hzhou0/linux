@@ -15,6 +15,22 @@ config VIDEO_MEDIATEK_SENINF
 	  To compile this driver as a module, choose M here: the module will be
 	  called mtk-seninf.
 
+config VIDEO_MEDIATEK_CAMSV
+	tristate "MediaTek MT6833 CAMSV driver"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on VIDEO_DEV && OF && PM
+	select MEDIA_CONTROLLER
+	select V4L2_FWNODE
+	select VIDEOBUF2_DMA_CONTIG
+	select VIDEO_V4L2_SUBDEV_API
+	help
+	  This driver supports the CAMSV units of the MediaTek MT6833, which
+	  write a sensor's stream to memory as it is. They are used for the
+	  pixels of phase detection.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called mtk-camsv.
+
 config VIDEO_MEDIATEK_RAW
 	tristate "MediaTek MT6833 raw unit driver"
 	depends on ARCH_MEDIATEK || COMPILE_TEST

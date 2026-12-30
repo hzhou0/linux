@@ -87,16 +87,31 @@
 #define MUX_OPT_SYNC_POL		GENMASK(17, 16)
 #define SENINF_MUX_SIZE			0x0d30
 
-/* Pixels per clock, as a power of two */
-#define SENINF_PIXEL_MODE		2
-
 #define SENINF_NUM_PORTS		4
 #define SENINF_PAD_SOURCE		SENINF_NUM_PORTS
-#define SENINF_NUM_PADS			(SENINF_NUM_PORTS + 1)
+#define SENINF_PAD_SOURCE_PHASE		(SENINF_NUM_PORTS + 1)
+#define SENINF_NUM_PADS			(SENINF_NUM_PORTS + 2)
 
-/* The only path in use: mux 0 to the first camera unit */
-#define SENINF_MUX			0
-#define SENINF_CAM_MUX			0
+/* The sensor's stream with the pixels for phase detection */
+#define SENINF_PHASE_STREAM		1
+
+/* From a stream of the sensor to a camera unit */
+struct mtk_seninf_path {
+	u8 group;
+	u8 mux;
+	u8 cam_mux;
+	u8 pixel_mode;		/* Pixels per clock, as a power of two */
+};
+
+/* To the first raw unit */
+static const struct mtk_seninf_path mtk_seninf_picture = {
+	.group = 0, .mux = 0, .cam_mux = 0, .pixel_mode = 2,
+};
+
+/* To CAMSV4 */
+static const struct mtk_seninf_path mtk_seninf_phase = {
+	.group = 1, .mux = 1, .cam_mux = 6, .pixel_mode = 0,
+};
 
 struct mtk_seninf_port {
 	struct phy *phy;
@@ -122,6 +137,7 @@ struct mtk_seninf {
 	struct mtk_seninf_port ports[SENINF_NUM_PORTS];
 
 	int active_port;
+	bool streaming;
 };
 
 struct mtk_seninf_format {
@@ -163,8 +179,7 @@ static void __iomem *mtk_seninf_instance(struct mtk_seninf *priv,
 	return priv->base + 2 * port * SENINF_INSTANCE_OFFSET;
 }
 
-static void mtk_seninf_setup_receiver(struct mtk_seninf *priv, unsigned int port,
-				      const struct mtk_seninf_format *format)
+static void mtk_seninf_setup_receiver(struct mtk_seninf *priv, unsigned int port)
 {
 	unsigned int lanes = priv->ports[port].bus.num_data_lanes;
 	void __iomem *inst = mtk_seninf_instance(priv, port);
@@ -185,59 +200,70 @@ static void mtk_seninf_setup_receiver(struct mtk_seninf *priv, unsigned int port
 		writel(0, inst + SENINF_CSI2_GROUP(i));
 	for (unsigned int i = 0; i < SENINF_CSI2_NUM_STREAMS; i++)
 		writel(0, inst + SENINF_CSI2_STREAM(i));
-
-	/* Virtual channel 0 to group 0 */
-	writel(FIELD_PREP(CSI2_STREAM_DT, format->data_type) |
-	       CSI2_STREAM_DT_EN | CSI2_STREAM_VC_EN,
-	       inst + SENINF_CSI2_STREAM(0));
-	writel(CSI2_GROUP_STREAM(0), inst + SENINF_CSI2_GROUP(0));
 }
 
-static void mtk_seninf_setup_mux(struct mtk_seninf *priv, unsigned int port,
-				 const struct mtk_seninf_format *format,
-				 const struct v4l2_mbus_framefmt *fmt)
+static void mtk_seninf_enable_path(struct mtk_seninf *priv, unsigned int port,
+				   const struct mtk_seninf_path *path,
+				   u8 vc, u8 data_type,
+				   const struct v4l2_mbus_framefmt *fmt)
 {
-	void __iomem *mux = priv->base + SENINF_MUX * SENINF_INSTANCE_OFFSET;
+	void __iomem *mux = priv->base + path->mux * SENINF_INSTANCE_OFFSET;
+	void __iomem *inst = mtk_seninf_instance(priv, port);
 	void __iomem *top = priv->base;
+
+	/* Each group takes the stream of the same number */
+	writel(FIELD_PREP(CSI2_STREAM_VC, vc) |
+	       FIELD_PREP(CSI2_STREAM_DT, data_type) |
+	       CSI2_STREAM_DT_EN | CSI2_STREAM_VC_EN,
+	       inst + SENINF_CSI2_STREAM(path->group));
+	writel(CSI2_GROUP_STREAM(path->group), inst + SENINF_CSI2_GROUP(path->group));
 
 	mtk_seninf_update(mux + SENINF_MUX_CTRL1,
 			  MUX_CTRL1_SRC | MUX_CTRL1_PIXEL_MODE,
-			  FIELD_PREP(MUX_CTRL1_SRC, MUX_CTRL1_SRC_CSI2_GROUP(0)) |
-			  FIELD_PREP(MUX_CTRL1_PIXEL_MODE, SENINF_PIXEL_MODE));
+			  FIELD_PREP(MUX_CTRL1_SRC, MUX_CTRL1_SRC_CSI2_GROUP(path->group)) |
+			  FIELD_PREP(MUX_CTRL1_PIXEL_MODE, path->pixel_mode));
 	mtk_seninf_update(mux + SENINF_MUX_OPT, MUX_OPT_SYNC_POL, 0);
 	mtk_seninf_update(mux + SENINF_MUX_CTRL0, 0, MUX_CTRL0_RESET);
 	mtk_seninf_update(mux + SENINF_MUX_CTRL0, MUX_CTRL0_RESET, 0);
 	mtk_seninf_update(mux + SENINF_MUX_CTRL0, 0, MUX_CTRL0_EN);
 
-	mtk_seninf_update(top + SENINF_TOP_MUX_SRC(SENINF_MUX),
-			  SENINF_SRC_MASK(SENINF_MUX),
-			  (2 * port) << SENINF_SRC_SHIFT(SENINF_MUX));
+	mtk_seninf_update(top + SENINF_TOP_MUX_SRC(path->mux),
+			  SENINF_SRC_MASK(path->mux),
+			  (2 * port) << SENINF_SRC_SHIFT(path->mux));
 
-	mtk_seninf_update(top + SENINF_CAM_MUX_SRC(SENINF_CAM_MUX),
-			  SENINF_SRC_MASK(SENINF_CAM_MUX),
-			  SENINF_MUX << SENINF_SRC_SHIFT(SENINF_CAM_MUX));
-	writel(FIELD_PREP(CAM_MUX_OPT_DT, format->data_type) |
+	mtk_seninf_update(top + SENINF_CAM_MUX_SRC(path->cam_mux),
+			  SENINF_SRC_MASK(path->cam_mux),
+			  path->mux << SENINF_SRC_SHIFT(path->cam_mux));
+	writel(FIELD_PREP(CAM_MUX_OPT_VC, vc) |
+	       FIELD_PREP(CAM_MUX_OPT_DT, data_type) |
 	       CAM_MUX_OPT_DT_EN | CAM_MUX_OPT_VC_EN,
-	       top + SENINF_CAM_MUX_OPT(SENINF_CAM_MUX));
-	mtk_seninf_update(top + SENINF_CAM_MUX_CHK_CTL(SENINF_CAM_MUX),
-			  CAM_MUX_CHK_PIXEL_MODE, SENINF_PIXEL_MODE);
+	       top + SENINF_CAM_MUX_OPT(path->cam_mux));
+	mtk_seninf_update(top + SENINF_CAM_MUX_CHK_CTL(path->cam_mux),
+			  CAM_MUX_CHK_PIXEL_MODE, path->pixel_mode);
 	writel(FIELD_PREP(SENINF_SIZE_HEIGHT, fmt->height) |
 	       FIELD_PREP(SENINF_SIZE_WIDTH, fmt->width),
-	       top + SENINF_CAM_MUX_CHK_EXP(SENINF_CAM_MUX));
-	mtk_seninf_update(top + SENINF_CAM_MUX_EN, 0, BIT(SENINF_CAM_MUX));
-	writel(CAM_MUX_IRQ_SIZE_ERROR(SENINF_CAM_MUX),
+	       top + SENINF_CAM_MUX_CHK_EXP(path->cam_mux));
+	mtk_seninf_update(top + SENINF_CAM_MUX_EN, 0, BIT(path->cam_mux));
+	writel(CAM_MUX_IRQ_SIZE_ERROR(path->cam_mux),
 	       top + SENINF_CAM_MUX_IRQ_STATUS);
+}
+
+static void mtk_seninf_disable_path(struct mtk_seninf *priv,
+				    const struct mtk_seninf_path *path)
+{
+	mtk_seninf_update(priv->base + SENINF_CAM_MUX_EN, BIT(path->cam_mux), 0);
+	mtk_seninf_update(priv->base + path->mux * SENINF_INSTANCE_OFFSET +
+			  SENINF_MUX_CTRL0, MUX_CTRL0_EN, 0);
 }
 
 static void mtk_seninf_disable(struct mtk_seninf *priv, unsigned int port)
 {
-	void __iomem *mux = priv->base + SENINF_MUX * SENINF_INSTANCE_OFFSET;
 	void __iomem *inst = mtk_seninf_instance(priv, port);
 
 	writel(0, inst + SENINF_CSI2_LANE_EN);
 	phy_power_off(priv->ports[port].phy);
-	mtk_seninf_update(priv->base + SENINF_CAM_MUX_EN, BIT(SENINF_CAM_MUX), 0);
-	mtk_seninf_update(mux + SENINF_MUX_CTRL0, MUX_CTRL0_EN, 0);
+	mtk_seninf_disable_path(priv, &mtk_seninf_picture);
+	mtk_seninf_disable_path(priv, &mtk_seninf_phase);
 	mtk_seninf_update(inst + SENINF_CSI2_CTRL, SENINF_CSI2_CTRL_EN, 0);
 	mtk_seninf_update(inst + SENINF_CTRL, SENINF_CTRL_EN, 0);
 }
@@ -251,6 +277,37 @@ static int mtk_seninf_find_active_port(struct mtk_seninf *priv)
 	return -ENOLINK;
 }
 
+/* The phase stream joins the picture's, which runs already */
+static int mtk_seninf_enable_phase(struct mtk_seninf *priv,
+				   struct v4l2_subdev_state *state)
+{
+	struct mtk_seninf_port *port = &priv->ports[priv->active_port];
+	struct v4l2_mbus_frame_desc desc = {};
+	int ret;
+
+	if (!priv->streaming)
+		return -EPIPE;
+
+	ret = v4l2_subdev_call(port->sensor, pad, get_frame_desc,
+			       port->sensor_pad, &desc);
+	if (ret)
+		return ret == -ENOIOCTLCMD ? -EOPNOTSUPP : ret;
+
+	for (unsigned int i = 0; i < desc.num_entries; i++) {
+		if (desc.entry[i].stream != SENINF_PHASE_STREAM)
+			continue;
+
+		mtk_seninf_enable_path(priv, priv->active_port, &mtk_seninf_phase,
+				       desc.entry[i].bus.csi2.vc,
+				       desc.entry[i].bus.csi2.dt,
+				       v4l2_subdev_state_get_format(state,
+								    SENINF_PAD_SOURCE_PHASE));
+		return 0;
+	}
+
+	return -EOPNOTSUPP;
+}
+
 static int mtk_seninf_enable_streams(struct v4l2_subdev *sd,
 				     struct v4l2_subdev_state *state, u32 pad,
 				     u64 streams_mask)
@@ -262,6 +319,9 @@ static int mtk_seninf_enable_streams(struct v4l2_subdev *sd,
 	struct mtk_seninf_port *port;
 	s64 link_freq;
 	int index, ret;
+
+	if (pad == SENINF_PAD_SOURCE_PHASE)
+		return mtk_seninf_enable_phase(priv, state);
 
 	index = mtk_seninf_find_active_port(priv);
 	if (index < 0)
@@ -288,17 +348,18 @@ static int mtk_seninf_enable_streams(struct v4l2_subdev *sd,
 	if (ret)
 		return ret;
 
-	mtk_seninf_setup_receiver(priv, index, format);
+	mtk_seninf_setup_receiver(priv, index);
 	ret = phy_power_on(port->phy);
 	if (ret)
 		goto err_rpm_put;
-	mtk_seninf_setup_mux(priv, index, format, fmt);
+	mtk_seninf_enable_path(priv, index, &mtk_seninf_picture, 0, format->data_type, fmt);
 
 	ret = v4l2_subdev_enable_streams(port->sensor, port->sensor_pad, BIT(0));
 	if (ret)
 		goto err_disable;
 
 	priv->active_port = index;
+	priv->streaming = true;
 
 	return 0;
 
@@ -317,11 +378,29 @@ static int mtk_seninf_disable_streams(struct v4l2_subdev *sd,
 	struct mtk_seninf_port *port = &priv->ports[priv->active_port];
 	int ret;
 
+	if (pad == SENINF_PAD_SOURCE_PHASE) {
+		/* Off already, and without power, if the picture stopped first */
+		if (priv->streaming)
+			mtk_seninf_disable_path(priv, &mtk_seninf_phase);
+		return 0;
+	}
+
+	priv->streaming = false;
 	ret = v4l2_subdev_disable_streams(port->sensor, port->sensor_pad, BIT(0));
 	mtk_seninf_disable(priv, priv->active_port);
 	pm_runtime_put(priv->dev);
 
 	return ret;
+}
+
+static void mtk_seninf_log_path(struct mtk_seninf *priv, const char *name,
+				const struct mtk_seninf_path *path)
+{
+	dev_info(priv->dev, "%s: size at mux %#x, at camera mux %#x, size errors %#x\n", name,
+		 readl(priv->base + path->mux * SENINF_INSTANCE_OFFSET + SENINF_MUX_SIZE),
+		 readl(priv->base + SENINF_CAM_MUX_CHK_RCV(path->cam_mux)),
+		 (u32)(readl(priv->base + SENINF_CAM_MUX_IRQ_STATUS) &
+		       CAM_MUX_IRQ_SIZE_ERROR(path->cam_mux)));
 }
 
 static int mtk_seninf_log_status(struct v4l2_subdev *sd)
@@ -337,11 +416,8 @@ static int mtk_seninf_log_status(struct v4l2_subdev *sd)
 	dev_info(priv->dev, "port %d: packets %#x, irq status %#x\n",
 		 priv->active_port, readl(inst + SENINF_CSI2_PACKET_COUNT),
 		 readl(inst + SENINF_CSI2_IRQ_STATUS));
-	dev_info(priv->dev, "size at mux %#x, at camera mux %#x, size errors %#x\n",
-		 readl(priv->base + SENINF_MUX * SENINF_INSTANCE_OFFSET +
-		       SENINF_MUX_SIZE),
-		 readl(priv->base + SENINF_CAM_MUX_CHK_RCV(SENINF_CAM_MUX)),
-		 readl(priv->base + SENINF_CAM_MUX_IRQ_STATUS));
+	mtk_seninf_log_path(priv, "picture", &mtk_seninf_picture);
+	mtk_seninf_log_path(priv, "phase", &mtk_seninf_phase);
 
 	pm_runtime_put(priv->dev);
 
@@ -352,6 +428,13 @@ static int mtk_seninf_enum_mbus_code(struct v4l2_subdev *sd,
 				     struct v4l2_subdev_state *state,
 				     struct v4l2_subdev_mbus_code_enum *code)
 {
+	if (code->pad == SENINF_PAD_SOURCE_PHASE) {
+		if (code->index)
+			return -EINVAL;
+		code->code = MEDIA_BUS_FMT_Y10_1X10;
+		return 0;
+	}
+
 	if (code->index >= ARRAY_SIZE(mtk_seninf_formats))
 		return -EINVAL;
 
@@ -372,14 +455,17 @@ static int mtk_seninf_set_fmt(struct v4l2_subdev *sd,
 	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE && v4l2_subdev_is_streaming(sd))
 		return -EBUSY;
 
-	if (!mtk_seninf_find_format(fmt->format.code))
+	if (fmt->pad == SENINF_PAD_SOURCE_PHASE)
+		fmt->format.code = MEDIA_BUS_FMT_Y10_1X10;
+	else if (!mtk_seninf_find_format(fmt->format.code))
 		fmt->format.code = mtk_seninf_formats[0].code;
 	fmt->format.width = clamp(fmt->format.width, 16, 8192);
 	fmt->format.height = clamp(fmt->format.height, 16, 8192);
 	fmt->format.field = V4L2_FIELD_NONE;
 
 	*v4l2_subdev_state_get_format(state, fmt->pad) = fmt->format;
-	*v4l2_subdev_state_get_format(state, SENINF_PAD_SOURCE) = fmt->format;
+	if (fmt->pad != SENINF_PAD_SOURCE_PHASE)
+		*v4l2_subdev_state_get_format(state, SENINF_PAD_SOURCE) = fmt->format;
 
 	return 0;
 }
@@ -394,19 +480,23 @@ static int mtk_seninf_init_state(struct v4l2_subdev *sd,
 		.field = V4L2_FIELD_NONE,
 		.colorspace = V4L2_COLORSPACE_RAW,
 	};
+	static const struct v4l2_mbus_framefmt default_phase_fmt = {
+		.width = 496,
+		.height = 1496,
+		.code = MEDIA_BUS_FMT_Y10_1X10,
+		.field = V4L2_FIELD_NONE,
+		.colorspace = V4L2_COLORSPACE_RAW,
+	};
 
 	for (unsigned int i = 0; i < SENINF_NUM_PADS; i++)
 		*v4l2_subdev_state_get_format(state, i) = default_fmt;
+	*v4l2_subdev_state_get_format(state, SENINF_PAD_SOURCE_PHASE) = default_phase_fmt;
 
 	return 0;
 }
 
 static const struct v4l2_subdev_core_ops mtk_seninf_core_ops = {
 	.log_status = mtk_seninf_log_status,
-};
-
-static const struct v4l2_subdev_video_ops mtk_seninf_video_ops = {
-	.s_stream = v4l2_subdev_s_stream_helper,
 };
 
 static const struct v4l2_subdev_pad_ops mtk_seninf_pad_ops = {
@@ -420,7 +510,6 @@ static const struct v4l2_subdev_pad_ops mtk_seninf_pad_ops = {
 
 static const struct v4l2_subdev_ops mtk_seninf_subdev_ops = {
 	.core = &mtk_seninf_core_ops,
-	.video = &mtk_seninf_video_ops,
 	.pad = &mtk_seninf_pad_ops,
 };
 
@@ -554,6 +643,7 @@ static int mtk_seninf_probe(struct platform_device *pdev)
 	for (unsigned int i = 0; i < SENINF_NUM_PORTS; i++)
 		priv->pads[i].flags = MEDIA_PAD_FL_SINK;
 	priv->pads[SENINF_PAD_SOURCE].flags = MEDIA_PAD_FL_SOURCE;
+	priv->pads[SENINF_PAD_SOURCE_PHASE].flags = MEDIA_PAD_FL_SOURCE;
 	ret = media_entity_pads_init(&priv->sd.entity, SENINF_NUM_PADS,
 				     priv->pads);
 	if (ret)

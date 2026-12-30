@@ -467,6 +467,10 @@
 	status = "okay";
 };
 
+&camsv4 {
+	status = "okay";
+};
+
 &raw_a {
 	status = "okay";
 };
@@ -541,6 +545,8 @@
 		avdd-supply = <&cam_avdd1>;
 		dvdd-supply = <&cam_dvdd1>;
 		lens-focus = <&rear_camera_lens>;
+		nvmem-cells = <&rear_camera_phase>, <&rear_camera_crosstalk>;
+		nvmem-cell-names = "phase", "crosstalk";
 		orientation = <1>;
 		rotation = <270>;
 
@@ -561,6 +567,28 @@
 		dongwoon,aac-mode = <2>;
 		dongwoon,aac-timing = <0x79>;
 		dongwoon,clock-presc = <0>;
+	};
+
+	rear_camera_eeprom: eeprom@51 {
+		compatible = "atmel,24c128";
+		reg = <0x51>;
+		label = "rear-camera";
+		vcc-supply = <&mt6359_vcamio_ldo_reg>;
+		read-only;
+
+		nvmem-layout {
+			compatible = "fixed-layout";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			rear_camera_phase: phase@12c6 {
+				reg = <0x12c6 732>;
+			};
+
+			rear_camera_crosstalk: crosstalk@2a71 {
+				reg = <0x2a71 288>;
+			};
+		};
 	};
 };
 

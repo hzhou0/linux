@@ -128,6 +128,8 @@ struct mt6833_raw_params_lsc {
 #define MT6833_RAW_WINDOWS_H		120
 #define MT6833_RAW_WINDOWS_V		90
 #define MT6833_RAW_HISTOGRAMS_SIZE	23040
+#define MT6833_RAW_FOCUS_WINDOWS_H	46
+#define MT6833_RAW_FOCUS_WINDOWS_V	34
 
 /**
  * struct mt6833_raw_window - Means of one window
@@ -153,16 +155,38 @@ struct mt6833_raw_window {
 };
 
 /**
+ * struct mt6833_raw_focus_window - Sharpness of one window
+ * @reserved0: not understood
+ * @narrow: sum of the edges that a narrow filter finds
+ * @reserved1: not understood
+ * @wide: sum of the edges that a wide filter finds
+ * @g: sum of the green pixels
+ * @rb: sums of the red and blue pixels, in unknown order
+ * @reserved2: not understood
+ */
+struct mt6833_raw_focus_window {
+	__u32 reserved0;
+	__u32 narrow;
+	__u32 reserved1;
+	__u32 wide;
+	__u32 g;
+	__u32 rb[2];
+	__u32 reserved2[5];
+};
+
+/**
  * struct mt6833_raw_stats - Statistics of one frame
  * @windows: the means, the windows cover the picture's center in rows
  * @histograms: seven histograms of 1024 bins with three bytes each, least
  *		significant first: all colors, red, green, blue, brightness,
  *		brightness of the center, and one that is not understood. The
  *		rest is not understood either.
+ * @focus: the windows for focusing, by row and column. They cover the center.
  */
 struct mt6833_raw_stats {
 	struct mt6833_raw_window windows[MT6833_RAW_WINDOWS_V][MT6833_RAW_WINDOWS_H];
 	__u8 histograms[MT6833_RAW_HISTOGRAMS_SIZE];
+	struct mt6833_raw_focus_window focus[MT6833_RAW_FOCUS_WINDOWS_V][MT6833_RAW_FOCUS_WINDOWS_H];
 };
 
 /* DIP: parameters. A block that is disabled goes back to its default. */

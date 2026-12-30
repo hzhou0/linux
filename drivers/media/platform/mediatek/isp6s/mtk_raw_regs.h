@@ -25,11 +25,12 @@
 #define RAW_EN_TOP			BIT(20)
 #define RAW_EN_SEP_R2			BIT(26)
 #define RAW_EN2				0x0008
-#define RAW_EN2_BIN			(BIT(1) | BIT(17))
+#define RAW_EN2_BIN			BIT(1)
 #define RAW_EN2_CRP_R5			BIT(3)
 #define RAW_EN2_RRZ			BIT(8)
 #define RAW_EN2_MRG_R5			BIT(10)
 #define RAW_EN2_CRP_R1			BIT(16)
+#define RAW_EN2_AF			BIT(17)
 #define RAW_EN2_QBN_R1			BIT(18)
 #define RAW_EN2_RLB			BIT(25)
 #define RAW_EN2_CRP_R6			BIT(27)
@@ -43,6 +44,7 @@
 #define RAW_DMA_RRZO			BIT(2)
 #define RAW_DMA_AAO			BIT(8)
 #define RAW_DMA_AAHO			BIT(9)
+#define RAW_DMA_AFO			BIT(10)
 #define RAW_DMA2_LSCI			BIT(3)
 #define RAW_DB_EN(n)			(0x0020 + 4 * (n))
 #define RAW_DCM_DIS(n)			(0x0030 + 4 * (n))
@@ -137,7 +139,18 @@
 #define RAW_CRP_R1_X			0x1340
 #define RAW_CRP_R1_Y			0x1344
 /* The width of the autofocus block, which everything passes even if it is off */
+#define RAW_AF_CON			0x1380
+#define RAW_AF_CON2			0x1384
 #define RAW_AF_WIDTH			0x1390
+#define RAW_AF_WINDOW_START		0x1394
+#define RAW_AF_WINDOW_SIZE		0x1398
+#define RAW_AF_WINDOW_PITCH		0x139c
+#define RAW_AF_WINDOW_NUM		0x13a0
+/* Six filters of 12 signed bytes, at every 16 bytes */
+#define RAW_AF_FILTER(n)		(0x13b0 + 4 * (n))
+#define RAW_AF_THRESHOLD(n)		(0x1430 + 4 * (n))
+/* Two gamma curves in front of the filters */
+#define RAW_AF_GAMMA(set, n)		(((set) ? 0x1470 : 0x1450) + 4 * (n))
 #define RAW_SEP_R2_CTL			0x1d80
 #define RAW_SEP_R2_CTL_DEFAULT		0x000f0148
 #define RAW_SEP_R2_CROP			0x1d84
@@ -181,6 +194,7 @@
 #define RAW_FBC_RRZO			0x0e08
 #define RAW_FBC_AAO			0x0e38
 #define RAW_FBC_AAHO			0x0ea8
+#define RAW_FBC_AFO			0x0e30
 #define RAW_FBC_CTL1_MODE		BIT(11)
 #define RAW_FBC_CTL1_EN			BIT(15)
 #define RAW_FBC_CTL2			0x0004
@@ -205,6 +219,7 @@
 #define RAW_LSCI_BASE			0x4390
 #define RAW_AAHO_BASE			0x4430
 #define RAW_AAO_BASE			0x44a0
+#define RAW_AFO_BASE			0x4510
 #define RAW_IMGO_BASE			0x4820
 #define RAW_RRZO_BASE			0x4900
 #define RAW_PORT_ADDR			0x00

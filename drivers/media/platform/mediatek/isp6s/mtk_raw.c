@@ -116,6 +116,10 @@ struct mtk_raw {
 	struct media_device mdev;
 	struct v4l2_device v4l2_dev;
 	struct v4l2_async_notifier notifier;
+	struct v4l2_subdev *seninf;
+	/* Takes the stream for phase detection */
+	struct v4l2_async_connection *camsv_asc;
+	struct v4l2_subdev *camsv;
 	struct media_pipeline pipe;
 
 	struct v4l2_subdev sd;
@@ -252,6 +256,14 @@ static const struct mtk_raw_port mtk_raw_aaho = {
 	.fbc = RAW_FBC_AAHO,
 	.con = { 0x80000080 },
 	.drs = 0x80550045,
+};
+
+static const struct mtk_raw_port mtk_raw_afo = {
+	.dma = RAW_DMA_AFO,
+	.base = RAW_AFO_BASE,
+	.fbc = RAW_FBC_AFO,
+	.con = { 0x80000180, 0x00c00090, 0x00600030 },
+	.drs = 0x809000d0,
 };
 
 /* The picture's size after the optional halving */
@@ -400,6 +412,57 @@ static const struct {
 	{ RAW_AA_HIST_KIND(1), 0x21031111 }, { RAW_AA_HIST_KIND(1) + 4, 0x4411 },
 };
 
+/* The focus statistics that are not settable */
+static const struct {
+	u16 reg;
+	u32 val;
+} mtk_raw_af_defaults[] = {
+	{ RAW_AF_CON, 0x00301731 }, { RAW_AF_CON2, 0x00001f80 },
+	{ RAW_AF_FILTER(0), 0x242b240f }, { RAW_AF_FILTER(1), 0x00020a16 },
+	{ RAW_AF_FILTER(2), 0x00000000 },
+	{ RAW_AF_FILTER(4), 0x22251d0a }, { RAW_AF_FILTER(5), 0xf4fb0817 },
+	{ RAW_AF_FILTER(6), 0xfefaf6f3 },
+	{ RAW_AF_FILTER(8), 0x18150d04 }, { RAW_AF_FILTER(9), 0x16171b1b },
+	{ RAW_AF_FILTER(10), 0x04080910 },
+	{ RAW_AF_FILTER(12), 0xd5dceaf6 }, { RAW_AF_FILTER(13), 0x240ff1dc },
+	{ RAW_AF_FILTER(14), 0x0a16242b },
+	{ RAW_AF_FILTER(20), 0x22251d0a }, { RAW_AF_FILTER(21), 0xf4fb0817 },
+	{ RAW_AF_FILTER(22), 0xfefaf6f3 }, { RAW_AF_FILTER(24), 0x0101ffff },
+	{ RAW_AF_FILTER(25), 0x00000000 }, { RAW_AF_FILTER(26), 0x00000000 },
+	{ RAW_AF_THRESHOLD(0), 0x00040004 }, { RAW_AF_THRESHOLD(1), 0x00030005 },
+	{ RAW_AF_THRESHOLD(3), 0x00f000f0 }, { RAW_AF_THRESHOLD(4), 0x000000f0 },
+	{ RAW_AF_GAMMA(0, 0), 0x00000200 }, { RAW_AF_GAMMA(0, 1), 0x80604020 },
+	{ RAW_AF_GAMMA(0, 2), 0xffe0c0a0 },
+	{ RAW_AF_GAMMA(1, 0), 0x00000200 }, { RAW_AF_GAMMA(1, 1), 0x80604020 },
+	{ RAW_AF_GAMMA(1, 2), 0xffe0c0a0 },
+};
+
+#define MTK_RAW_FOCUS_WINDOW_SIZE	16
+
+static void mtk_raw_setup_focus(struct mtk_raw *raw, const struct mtk_raw_size *size)
+{
+	u32 left = (size->width - MT6833_RAW_FOCUS_WINDOWS_H * MTK_RAW_FOCUS_WINDOW_SIZE) / 2;
+	u32 top = (size->height - MT6833_RAW_FOCUS_WINDOWS_V * MTK_RAW_FOCUS_WINDOW_SIZE) / 2;
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(mtk_raw_af_defaults); i++)
+		mtk_raw_write(raw, mtk_raw_af_defaults[i].reg, mtk_raw_af_defaults[i].val);
+
+	mtk_raw_write(raw, RAW_AF_WIDTH, size->width);
+	mtk_raw_write_pair(raw, RAW_AF_WINDOW_START, ALIGN_DOWN(left, 2),
+			   ALIGN_DOWN(top, 2));
+	mtk_raw_write_pair(raw, RAW_AF_WINDOW_SIZE, MTK_RAW_FOCUS_WINDOW_SIZE,
+			   MTK_RAW_FOCUS_WINDOW_SIZE);
+	mtk_raw_write_pair(raw, RAW_AF_WINDOW_PITCH, MTK_RAW_FOCUS_WINDOW_SIZE,
+			   MTK_RAW_FOCUS_WINDOW_SIZE);
+	mtk_raw_write_pair(raw, RAW_AF_WINDOW_NUM, MT6833_RAW_FOCUS_WINDOWS_H,
+			   MT6833_RAW_FOCUS_WINDOWS_V);
+
+	mtk_raw_setup_port(raw, &mtk_raw_afo,
+			   sizeof(struct mt6833_raw_focus_window) * MT6833_RAW_FOCUS_WINDOWS_H,
+			   MT6833_RAW_FOCUS_WINDOWS_V,
+			   sizeof(struct mt6833_raw_focus_window) * MT6833_RAW_FOCUS_WINDOWS_H);
+}
+
 #define MTK_RAW_NUM_HIST_WINDOWS	6
 #define MTK_RAW_WINDOW_COUNT_ONE	BIT(24)
 
@@ -535,7 +598,6 @@ static void mtk_raw_setup(struct mtk_raw *raw, struct v4l2_subdev_state *state)
 	mtk_raw_write(raw, RAW_MRG_R5_CROP, last_half_x);
 	mtk_raw_write(raw, RAW_MRG_R5_LINES, size.height);
 	mtk_raw_write(raw, RAW_MRG_R5_CTL2, RAW_MRG_R5_CTL2_DEFAULT);
-	mtk_raw_write(raw, RAW_AF_WIDTH, size.width);
 
 	raw->en = RAW_EN_TG | RAW_EN_SEP | RAW_EN_CRP_R3 | RAW_EN_TOP;
 	if (mtk_raw_node_active(raw, MTK_RAW_NODE_RAW)) {
@@ -552,9 +614,10 @@ static void mtk_raw_setup(struct mtk_raw *raw, struct v4l2_subdev_state *state)
 	}
 	if (mtk_raw_node_active(raw, MTK_RAW_NODE_STATS)) {
 		mtk_raw_setup_stats(raw, &size);
+		mtk_raw_setup_focus(raw, &size);
 		raw->en |= RAW_EN_AA;
-		en2 |= RAW_EN2_QBN_R1 | RAW_EN2_CRP_R6;
-		dma |= mtk_raw_aao.dma | mtk_raw_aaho.dma;
+		en2 |= RAW_EN2_QBN_R1 | RAW_EN2_CRP_R6 | RAW_EN2_AF;
+		dma |= mtk_raw_aao.dma | mtk_raw_aaho.dma | mtk_raw_afo.dma;
 	}
 	if (raw->nodes_active & MTK_RAW_NODES_PROCESSED) {
 		raw->en |= RAW_EN_BPC | RAW_EN_SEP_R2 | RAW_EN_MRG_R5;
@@ -730,6 +793,7 @@ static void mtk_raw_fill_counters(struct mtk_raw *raw, u32 dma)
 {
 	static const struct mtk_raw_port *const ports[] = {
 		&mtk_raw_imgo, &mtk_raw_rrzo, &mtk_raw_aao, &mtk_raw_aaho,
+		&mtk_raw_afo,
 	};
 	u32 low = 0;
 
@@ -774,7 +838,9 @@ static void mtk_raw_queue_next(struct mtk_raw *raw)
 			mtk_raw_write(raw, RAW_AAO_BASE + RAW_PORT_ADDR, addr);
 			mtk_raw_write(raw, RAW_AAHO_BASE + RAW_PORT_ADDR,
 				      addr + offsetof(struct mt6833_raw_stats, histograms));
-			dma = mtk_raw_aao.dma | mtk_raw_aaho.dma;
+			mtk_raw_write(raw, RAW_AFO_BASE + RAW_PORT_ADDR,
+				      addr + offsetof(struct mt6833_raw_stats, focus));
+			dma = mtk_raw_aao.dma | mtk_raw_aaho.dma | mtk_raw_afo.dma;
 			break;
 		}
 		active |= dma;
@@ -1115,6 +1181,7 @@ static const struct v4l2_subdev_internal_ops mtk_raw_subdev_internal_ops = {
 };
 
 static const struct media_entity_operations mtk_raw_subdev_media_ops = {
+	.get_fwnode_pad = v4l2_subdev_get_fwnode_pad_1_to_1,
 	.link_validate = v4l2_subdev_link_validate,
 };
 
@@ -1644,6 +1711,12 @@ static int mtk_raw_notifier_bound(struct v4l2_async_notifier *notifier,
 {
 	struct mtk_raw *raw = container_of(notifier, struct mtk_raw, notifier);
 
+	if (asc == raw->camsv_asc) {
+		raw->camsv = sd;
+		return 0;
+	}
+	raw->seninf = sd;
+
 	return v4l2_create_fwnode_links_to_pad(sd, &raw->pads[MTK_RAW_PAD_SINK],
 					       MEDIA_LNK_FL_ENABLED |
 					       MEDIA_LNK_FL_IMMUTABLE);
@@ -1652,6 +1725,15 @@ static int mtk_raw_notifier_bound(struct v4l2_async_notifier *notifier,
 static int mtk_raw_notifier_complete(struct v4l2_async_notifier *notifier)
 {
 	struct mtk_raw *raw = container_of(notifier, struct mtk_raw, notifier);
+	int ret;
+
+	if (raw->camsv) {
+		ret = v4l2_create_fwnode_links_to_pad(raw->seninf, &raw->camsv->entity.pads[0],
+						      MEDIA_LNK_FL_ENABLED |
+						      MEDIA_LNK_FL_IMMUTABLE);
+		if (ret)
+			return ret;
+	}
 
 	return v4l2_device_register_subdev_nodes(&raw->v4l2_dev);
 }
@@ -1660,6 +1742,25 @@ static const struct v4l2_async_notifier_operations mtk_raw_notifier_ops = {
 	.bound = mtk_raw_notifier_bound,
 	.complete = mtk_raw_notifier_complete,
 };
+
+#define MTK_RAW_SENINF_PORT_CAMSV	5
+
+/* The CAMSV unit hangs on another port of the receiver, if there is one */
+static int mtk_raw_add_camsv(struct mtk_raw *raw, struct fwnode_handle *ep)
+{
+	struct fwnode_handle *seninf __free(fwnode_handle) =
+		fwnode_graph_get_remote_port_parent(ep);
+	struct fwnode_handle *camsv_ep __free(fwnode_handle) =
+		fwnode_graph_get_endpoint_by_id(seninf, MTK_RAW_SENINF_PORT_CAMSV, 0, 0);
+
+	if (!camsv_ep)
+		return 0;
+
+	raw->camsv_asc = v4l2_async_nf_add_fwnode_remote(&raw->notifier, camsv_ep,
+							 struct v4l2_async_connection);
+
+	return PTR_ERR_OR_ZERO(raw->camsv_asc);
+}
 
 static int mtk_raw_register_notifier(struct mtk_raw *raw)
 {
@@ -1676,11 +1777,12 @@ static int mtk_raw_register_notifier(struct mtk_raw *raw)
 
 	asc = v4l2_async_nf_add_fwnode_remote(&raw->notifier, ep,
 					      struct v4l2_async_connection);
+	ret = PTR_ERR_OR_ZERO(asc);
+	if (!ret)
+		ret = mtk_raw_add_camsv(raw, ep);
 	fwnode_handle_put(ep);
-	if (IS_ERR(asc))
-		return PTR_ERR(asc);
-
-	ret = v4l2_async_nf_register(&raw->notifier);
+	if (!ret)
+		ret = v4l2_async_nf_register(&raw->notifier);
 	if (ret)
 		v4l2_async_nf_cleanup(&raw->notifier);
 

@@ -11,16 +11,31 @@
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/nvmem-consumer.h>
 #include <linux/pm_runtime.h>
 #include <linux/property.h>
+#include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/units.h>
 
+#include <media/mipi-csi2.h>
 #include <media/v4l2-cci.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
 #include <media/v4l2-fwnode.h>
 #include <media/v4l2-mediabus.h>
+
+/*
+ * The module's calibration of the pixels for phase detection and of the
+ * crosstalk. The first bytes of the former belong to registers of their own.
+ */
+#define OV48B_REG_PHASE_HEAD		0x5c0a
+#define OV48B_PHASE_HEAD_SKIP		4
+#define OV48B_PHASE_HEAD_SIZE		12
+#define OV48B_REG_PHASE			0x5900
+#define OV48B_PHASE_SIZE		732
+#define OV48B_REG_CROSSTALK		0x53c0
+#define OV48B_CROSSTALK_SIZE		288
 
 #define OV48B_XVCLK_FREQ		(26 * HZ_PER_MHZ)
 #define OV48B_DATA_LANES		4
@@ -96,6 +111,10 @@ struct ov48b {
 	struct v4l2_ctrl *hblank;
 	struct v4l2_ctrl *vblank;
 	struct v4l2_ctrl *exposure;
+
+	/* From the module's memory chip, NULL if there is none */
+	u8 *phase;
+	u8 *crosstalk;
 };
 
 static const struct cci_reg_sequence ov48b_init_regs[] = {
@@ -1901,6 +1920,27 @@ static int ov48b_init_controls(struct ov48b *ov48b)
 	return 0;
 }
 
+static int ov48b_write_calibration(struct ov48b *ov48b)
+{
+	int ret = 0;
+
+	if (ov48b->phase) {
+		ret = regmap_bulk_write(ov48b->cci,
+					OV48B_REG_PHASE_HEAD + OV48B_PHASE_HEAD_SKIP,
+					ov48b->phase + OV48B_PHASE_HEAD_SKIP,
+					OV48B_PHASE_HEAD_SIZE - OV48B_PHASE_HEAD_SKIP);
+		if (!ret)
+			ret = regmap_bulk_write(ov48b->cci, OV48B_REG_PHASE,
+						ov48b->phase + OV48B_PHASE_HEAD_SIZE,
+						OV48B_PHASE_SIZE - OV48B_PHASE_HEAD_SIZE);
+	}
+	if (!ret && ov48b->crosstalk)
+		ret = regmap_bulk_write(ov48b->cci, OV48B_REG_CROSSTALK,
+					ov48b->crosstalk, OV48B_CROSSTALK_SIZE);
+
+	return ret;
+}
+
 static int ov48b_enable_streams(struct v4l2_subdev *sd,
 				struct v4l2_subdev_state *state, u32 pad,
 				u64 streams_mask)
@@ -1925,6 +1965,10 @@ static int ov48b_enable_streams(struct v4l2_subdev *sd,
 	cci_multi_reg_write(ov48b->cci, ov48b_init_regs,
 			    ARRAY_SIZE(ov48b_init_regs), &ret);
 	cci_multi_reg_write(ov48b->cci, mode->regs, mode->num_regs, &ret);
+	if (ret)
+		goto err_rpm_put;
+
+	ret = ov48b_write_calibration(ov48b);
 	if (ret)
 		goto err_rpm_put;
 
@@ -2053,6 +2097,29 @@ static int ov48b_get_selection(struct v4l2_subdev *sd,
 	}
 }
 
+/* The pixels for phase detection come in a stream of their own */
+static int ov48b_get_frame_desc(struct v4l2_subdev *sd, unsigned int pad,
+				struct v4l2_mbus_frame_desc *fd)
+{
+	*fd = (struct v4l2_mbus_frame_desc) {
+		.type = V4L2_MBUS_FRAME_DESC_TYPE_CSI2,
+		.entry = {
+			{
+				.stream = 0,
+				.pixelcode = MEDIA_BUS_FMT_SBGGR10_1X10,
+				.bus.csi2 = { .vc = 0, .dt = MIPI_CSI2_DT_RAW10 },
+			}, {
+				.stream = 1,
+				.pixelcode = MEDIA_BUS_FMT_Y10_1X10,
+				.bus.csi2 = { .vc = 1, .dt = MIPI_CSI2_DT_RAW10 },
+			},
+		},
+		.num_entries = 2,
+	};
+
+	return 0;
+}
+
 static int ov48b_init_state(struct v4l2_subdev *sd,
 			    struct v4l2_subdev_state *state)
 {
@@ -2077,6 +2144,7 @@ static const struct v4l2_subdev_pad_ops ov48b_pad_ops = {
 	.get_fmt = v4l2_subdev_get_fmt,
 	.set_fmt = ov48b_set_fmt,
 	.get_selection = ov48b_get_selection,
+	.get_frame_desc = ov48b_get_frame_desc,
 	.enable_streams = ov48b_enable_streams,
 	.disable_streams = ov48b_disable_streams,
 };
@@ -2142,6 +2210,48 @@ static int ov48b_identify(struct ov48b *ov48b)
 				     "unexpected chip id 0x%04llx\n", id);
 
 	return 0;
+}
+
+static int ov48b_read_cell(struct ov48b *ov48b, const char *name, size_t size,
+			   u8 **data)
+{
+	struct nvmem_cell *cell;
+	size_t len;
+	void *buf;
+
+	cell = nvmem_cell_get(ov48b->dev, name);
+	if (IS_ERR(cell)) {
+		if (PTR_ERR(cell) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+		return 0;
+	}
+
+	buf = nvmem_cell_read(cell, &len);
+	nvmem_cell_put(cell);
+	if (IS_ERR(buf) || len != size) {
+		dev_warn(ov48b->dev, "no usable %s calibration\n", name);
+		if (!IS_ERR(buf))
+			kfree(buf);
+		return 0;
+	}
+
+	*data = devm_kmemdup(ov48b->dev, buf, len, GFP_KERNEL);
+	kfree(buf);
+
+	return *data ? 0 : -ENOMEM;
+}
+
+/* The sensor works without */
+static int ov48b_read_calibration(struct ov48b *ov48b)
+{
+	int ret;
+
+	ret = ov48b_read_cell(ov48b, "phase", OV48B_PHASE_SIZE, &ov48b->phase);
+	if (ret)
+		return ret;
+
+	return ov48b_read_cell(ov48b, "crosstalk", OV48B_CROSSTALK_SIZE,
+			       &ov48b->crosstalk);
 }
 
 static int ov48b_parse_endpoint(struct ov48b *ov48b)
@@ -2226,6 +2336,10 @@ static int ov48b_probe(struct i2c_client *client)
 	ret = ov48b_parse_endpoint(ov48b);
 	if (ret)
 		return ret;
+
+	ret = ov48b_read_calibration(ov48b);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to read the calibration\n");
 
 	ret = ov48b_power_on(dev);
 	if (ret)

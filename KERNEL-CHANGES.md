@@ -89,6 +89,7 @@ One or a few lines each, to build the new files below.
 | `drivers/phy/mediatek/phy-mtk-mipi-dsi-mt6833.c` | Display transmitter, C-PHY only |
 | `drivers/phy/mediatek/phy-mtk-mipi-csi-mt6833.c` | Camera receiver PHY |
 | `drivers/media/platform/mediatek/isp6s/mtk_seninf.c` | Camera receivers and the muxes behind them |
+| `drivers/media/platform/mediatek/isp6s/mtk_camsv.c` | CAMSV unit, writes the rear sensor's pixels for phase detection to memory |
 | `drivers/media/platform/mediatek/isp6s/mtk_raw.c`, `mtk_raw_regs.h` | First stage of the image processor, raw pictures in full and scaled, corrections, lens shading, removal of outlier pixels, statistics |
 | `drivers/media/platform/mediatek/isp6s/mtk_dip.c`, `mtk_dip_regs.h` | Second stage of the image processor, raw to NV12 through the command engine, with black level, lens shading, white balance, color matrix, gamma, sharpening and noise reduction, also with the previous picture. Separate nodes for preview and photos |
 | `drivers/media/platform/mediatek/isp6s/mtk_dip_strips.c`, `.h` | Cuts pictures into strips and writes their tables |
@@ -109,7 +110,7 @@ from the [MT6833-Mainline](https://github.com/MT6833-Mainline/linux-mt6833) tree
 | `drivers/video/backlight/ktd3137-camellia.c` | Backlight |
 | `drivers/iio/accel/icm40607.c` | Accelerometer |
 | `drivers/power/supply/mt6359-fuel-gauge.c` | Battery level |
-| `drivers/media/i2c/ov48b.c` | Rear camera sensor, 4000x3000 at 30 fps |
+| `drivers/media/i2c/ov48b.c` | Rear camera sensor, 4000x3000 at 30 fps. Takes its correction tables from the module's memory chip |
 | `drivers/regulator/wl2866d-regulator.c` | Camera supply chip, Willsemi WL2866D |
 | `sound/soc/codecs/fs1815.c` | Speaker amplifier |
 | `sound/soc/mediatek/mt8192/mt6833-mt6359.c` | Sound card |

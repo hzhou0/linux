@@ -1559,6 +1559,14 @@
 						remote-endpoint = <&raw_a_in>;
 					};
 				};
+
+				port@5 {
+					reg = <5>;
+
+					seninf_phase_out: endpoint {
+						remote-endpoint = <&camsv4_in>;
+					};
+				};
 			};
 		};
 
@@ -1590,6 +1598,7 @@
 			iommus = <&iommu0 M4U_PORT_L16_CAM_IMGO_R1_A>,
 				 <&iommu0 M4U_PORT_L16_CAM_RRZO_R1_A>,
 				 <&iommu0 M4U_PORT_L16_CAM_AAO_R1_A>,
+				 <&iommu0 M4U_PORT_L16_CAM_AFO_R1_A>,
 				 <&iommu0 M4U_PORT_L16_CAM_AAHO_R1_A>,
 				 <&iommu0 M4U_PORT_L16_CAM_LSCI_R1_A>;
 			power-domains = <&spm MT6833_POWER_DOMAIN_CAM_RAWA>;
@@ -1598,6 +1607,28 @@
 			port {
 				raw_a_in: endpoint {
 					remote-endpoint = <&seninf_out>;
+				};
+			};
+		};
+
+		camsv4: camsv@1a093000 {
+			compatible = "mediatek,mt6833-camsv";
+			reg = <0 0x1a093000 0 0x1000>;
+			interrupts = <GIC_SPI 328 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&camsys CLK_CAM_M_CAM>,
+				 <&camsys CLK_CAM_M_CAMTG>,
+				 <&camsys CLK_CAM_M_CAMSV1>,
+				 <&camsys CLK_CAM_M_CAMSV2>,
+				 <&camsys CLK_CAM_M_CAMSV3>;
+			clock-names = "cam", "camtg", "camsv1", "camsv2",
+				      "camsv3";
+			iommus = <&iommu0 M4U_PORT_L13_CAM_CAMSV4>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_CAM>;
+			status = "disabled";
+
+			port {
+				camsv4_in: endpoint {
+					remote-endpoint = <&seninf_phase_out>;
 				};
 			};
 		};
