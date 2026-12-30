@@ -27,6 +27,8 @@
 /* Memory channels */
 #define DIP_IMGI			DIP_REG(0x0200)
 #define DIP_IMGCI			DIP_REG(0x0330)
+#define DIP_LCEI			DIP_REG(0x04d0)
+#define DIP_DCESO			DIP_REG(0x0500)
 #define DIP_VIPI			DIP_REG(0x0800)
 #define DIP_VIPBI			DIP_REG(0x0830)
 #define DIP_IMG3O			DIP_REG(0x0890)
@@ -60,7 +62,10 @@
 #define DIP_YUV_EN1_C24D3		BIT(6)
 #define DIP_YUV_EN1_C2G			BIT(7)
 #define DIP_YUV_EN1_IGGM		BIT(8)
+#define DIP_YUV_EN1_LCE			BIT(10)
 #define DIP_YUV_EN1_GGM3		BIT(11)
+#define DIP_YUV_EN1_DCE			BIT(12)
+#define DIP_YUV_EN1_DCES		BIT(13)
 #define DIP_YUV_EN1_G2C			BIT(14)
 #define DIP_YUV_EN1_C42D2		BIT(15)
 #define DIP_YUV_EN1_EE			BIT(16)
@@ -84,6 +89,8 @@
 #define DIP_DMA_EN1			DIP_REG(0x1024)
 #define DIP_DMA_EN1_IMGI		BIT(0)
 #define DIP_DMA_EN1_IMGCI		BIT(2)
+#define DIP_DMA_EN1_LCEI		BIT(19)
+#define DIP_DMA_EN1_DCESO		BIT(20)
 #define DIP_DMA_EN1_ALWAYS		BIT(29)
 #define DIP_DMA_EN2			DIP_REG(0x1028)
 #define DIP_DMA_EN2_VIPI		BIT(0)
@@ -107,6 +114,7 @@
 #define DIP_MISC_SEL			DIP_REG(0x1058)
 #define DIP_MISC_SEL_FULL_G		(BIT(2) | BIT(14))
 #define DIP_MISC_SEL_RAW		BIT(4)
+#define DIP_MISC_SEL_LCE		BIT(10)
 #define DIP_MISC_SEL_ALWAYS		GENMASK(29, 28)
 #define DIP_TDR_CTL			DIP_REG(0x1060)
 #define DIP_TDR_CTL_EN			BIT(0)
@@ -196,7 +204,21 @@
 #define DIP_C24D3_CTL			DIP_REG(0x5040)
 #define DIP_C2G				0x5080
 #define DIP_IGGM			0x50c0
+/* Red and green of all points in one word, then blue */
+#define DIP_IGGM_LOW			GENMASK(12, 0)
+#define DIP_IGGM_HIGH			GENMASK(28, 16)
+#define DIP_IGGM_BLUE			256
+#define DIP_IGGM_CTL			512
+#define DIP_LCE				0x5a00
+#define DIP_LCE_WORDS			31
+#define DIP_LCE_STEP			1
+#define DIP_LCE_SIZE			2
+#define DIP_LCE_SLOPE			8
+/* Four words each: the brightness, both halves' middle, and the result */
+#define DIP_LCE_CURVE(n)		(12 + 4 * (n))
 #define DIP_GGM3			0x5a80
+#define DIP_DCE				0x6000
+#define DIP_DCES			0x6140
 #define DIP_G2C				0x6180
 #define DIP_C42D2_CTL			DIP_REG(0x61c0)
 #define DIP_CHROMA_EDGES		GENMASK(3, 0)

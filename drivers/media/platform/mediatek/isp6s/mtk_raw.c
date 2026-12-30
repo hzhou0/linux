@@ -40,7 +40,7 @@
 #define MTK_RAW_MAX_HEIGHT		4096
 #define MTK_RAW_STRIDE_ALIGN		16
 /* Wider pictures are halved before the scaler and the statistics */
-#define MTK_RAW_MAX_WHOLE_WIDTH		3264
+#define MTK_RAW_MAX_WHOLE_WIDTH		3280
 
 #define MTK_RAW_INT_MASK		(RAW_INT_TG_ERR | RAW_INT_TG_GRAB_ERR | \
 					 RAW_INT_SOF | RAW_INT_FRAME_DONE | \
@@ -52,6 +52,7 @@ enum mtk_raw_pad {
 	MTK_RAW_PAD_RAW,
 	MTK_RAW_PAD_SCALED,
 	MTK_RAW_PAD_STATS,
+	MTK_RAW_PAD_TONE_MAP,
 	MTK_RAW_PAD_PARAMS,
 	MTK_RAW_NUM_PADS,
 };
@@ -60,12 +61,14 @@ enum mtk_raw_node_id {
 	MTK_RAW_NODE_RAW,
 	MTK_RAW_NODE_SCALED,
 	MTK_RAW_NODE_STATS,
+	MTK_RAW_NODE_TONE_MAP,
 	MTK_RAW_NODE_PARAMS,
 	MTK_RAW_NUM_NODES,
 };
 
 /* The nodes that get their data from behind the correction blocks */
-#define MTK_RAW_NODES_PROCESSED		(BIT(MTK_RAW_NODE_SCALED) | BIT(MTK_RAW_NODE_STATS))
+#define MTK_RAW_NODES_PROCESSED		(BIT(MTK_RAW_NODE_SCALED) | BIT(MTK_RAW_NODE_STATS) | \
+					 BIT(MTK_RAW_NODE_TONE_MAP))
 
 struct mtk_raw_format {
 	u32 fourcc;
@@ -266,6 +269,22 @@ static const struct mtk_raw_port mtk_raw_afo = {
 	.drs = 0x809000d0,
 };
 
+static const struct mtk_raw_port mtk_raw_lceso = {
+	.dma = RAW_DMA_LCESO,
+	.base = RAW_LCESO_BASE,
+	.fbc = RAW_FBC_LCESO,
+	.con = { 0x80000040, 0x00200018, 0x00100008 },
+	.drs = 0x802a0022,
+};
+
+static const struct mtk_raw_port mtk_raw_lcesho = {
+	.dma = RAW_DMA_LCESHO,
+	.base = RAW_LCESHO_BASE,
+	.fbc = RAW_FBC_LCESHO,
+	.con = { 0x80000040, 0x00200018, 0x00100008 },
+	.drs = 0x802a0022,
+};
+
 /* The picture's size after the optional halving */
 struct mtk_raw_size {
 	u32 width;
@@ -389,9 +408,9 @@ static void mtk_raw_setup_scaler(struct mtk_raw *raw, const struct mtk_raw_size 
 	mtk_raw_write_pair(raw, RAW_MRG_R7_CROP, 0, out_w - 1);
 	mtk_raw_write(raw, RAW_MRG_R7_LINES, out_h);
 
-	/* The unit hangs without this rounding: 2 pixels a clock if halved, or 4 */
+	/* The unit hangs without this rounding */
 	mtk_raw_setup_port(raw, &mtk_raw_rrzo,
-			   ALIGN(DIV_ROUND_UP(out_w * format->bits, 64), size->half ? 4 : 8),
+			   ALIGN(DIV_ROUND_UP(out_w * format->bits, 64), 4),
 			   out_h, node->pix.bytesperline);
 }
 
@@ -554,6 +573,52 @@ static void mtk_raw_setup_lsc(struct mtk_raw *raw, const struct mtk_raw_size *si
 	mtk_raw_write(raw, RAW_LSCI_BASE + RAW_PORT_CON3, 0x00200010);
 }
 
+static void mtk_raw_apply_tone_map(struct mtk_raw *raw, const s16 coef[3][3])
+{
+	u32 val[9];
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(val); i++)
+		val[i] = coef[i / 3][i % 3];
+
+	/* The halves are the other way round than in the DIP's matrix */
+	for (unsigned int i = 0; i < 5; i++)
+		mtk_raw_write(raw, RAW_LCES_CCM(i),
+			      FIELD_PREP(RAW_LCES_CCM_HIGH, val[2 * i] & RAW_LCES_CCM_LOW) |
+			      FIELD_PREP(RAW_LCES_CCM_LOW, i < 4 ?
+					 val[2 * i + 1] & RAW_LCES_CCM_LOW :
+					 RAW_LCES_CCM_BITS));
+}
+
+static u32 mtk_raw_tone_map_step(u32 in, u32 out)
+{
+	return ((out - 1) << RAW_LCES_STEP_BITS) / in;
+}
+
+static void mtk_raw_setup_tone_map(struct mtk_raw *raw, const struct mtk_raw_size *size,
+				   const struct v4l2_mbus_framefmt *sink)
+{
+	static const s16 identity[3][3] = { { 512, 0, 0 }, { 0, 512, 0 }, { 0, 0, 512 } };
+	u32 width = min(ALIGN_DOWN(sink->width / RAW_LCES_SCALE, 2), MT6833_TONE_MAP_WIDTH);
+	u32 height = min(ALIGN_DOWN(sink->height / RAW_LCES_SCALE, 2), MT6833_TONE_MAP_HEIGHT);
+	u32 stride = MT6833_TONE_MAP_WIDTH * sizeof(u16);
+	u32 histograms = sizeof_field(struct mt6833_tone_map, histograms);
+
+	mtk_raw_write_pair(raw, RAW_LCES_IN, size->height, size->width);
+	mtk_raw_write_pair(raw, RAW_LCES_OUT, height, width);
+	mtk_raw_write(raw, RAW_LCES_EN, 1);
+	mtk_raw_write(raw, RAW_LCES_STEP_H, mtk_raw_tone_map_step(size->width, width));
+	mtk_raw_write(raw, RAW_LCES_STEP_V, mtk_raw_tone_map_step(size->height, height));
+	mtk_raw_write(raw, RAW_LCES_WB(0), RAW_LCES_WB_ONE);
+	mtk_raw_write_pair(raw, RAW_LCES_WB(1), RAW_LCES_WB_ONE, RAW_LCES_WB_ONE);
+	mtk_raw_write(raw, RAW_LCES_DETAIL, RAW_LCES_DETAIL_DEFAULT);
+	mtk_raw_write(raw, RAW_LCES_BLEND, RAW_LCES_BLEND_DEFAULT);
+	mtk_raw_write(raw, RAW_LCES_CTL, RAW_LCES_CTL_DEFAULT | (size->half ? 1 : 0));
+	mtk_raw_apply_tone_map(raw, identity);
+
+	mtk_raw_setup_port(raw, &mtk_raw_lceso, width * sizeof(u16), height, stride);
+	mtk_raw_setup_port(raw, &mtk_raw_lcesho, histograms, 1, histograms);
+}
+
 static void mtk_raw_setup(struct mtk_raw *raw, struct v4l2_subdev_state *state)
 {
 	const struct v4l2_mbus_framefmt *sink =
@@ -618,6 +683,11 @@ static void mtk_raw_setup(struct mtk_raw *raw, struct v4l2_subdev_state *state)
 		raw->en |= RAW_EN_AA;
 		en2 |= RAW_EN2_QBN_R1 | RAW_EN2_CRP_R6 | RAW_EN2_AF;
 		dma |= mtk_raw_aao.dma | mtk_raw_aaho.dma | mtk_raw_afo.dma;
+	}
+	if (mtk_raw_node_active(raw, MTK_RAW_NODE_TONE_MAP)) {
+		mtk_raw_setup_tone_map(raw, &size, sink);
+		raw->en |= RAW_EN_LCES;
+		dma |= mtk_raw_lceso.dma | mtk_raw_lcesho.dma;
 	}
 	if (raw->nodes_active & MTK_RAW_NODES_PROCESSED) {
 		raw->en |= RAW_EN_BPC | RAW_EN_SEP_R2 | RAW_EN_MRG_R5;
@@ -691,6 +761,8 @@ static void mtk_raw_apply_params(struct mtk_raw *raw, const struct v4l2_isp_buff
 		[MT6833_RAW_PARAMS_DGN] = RAW_EN_DGN,
 		[MT6833_RAW_PARAMS_LSC] = RAW_EN_LSC,
 		[MT6833_RAW_PARAMS_WB] = RAW_EN_WB,
+		/* On with its node */
+		[MT6833_RAW_PARAMS_TONE_MAP] = 0,
 	};
 	unsigned int offset = 0;
 
@@ -699,6 +771,7 @@ static void mtk_raw_apply_params(struct mtk_raw *raw, const struct v4l2_isp_buff
 			(const void *)&params->data[offset];
 		const struct mt6833_raw_params_dgn *dgn = (const void *)header;
 		const struct mt6833_raw_params_wb *wb = (const void *)header;
+		const struct mt6833_raw_params_tone_map *tone_map = (const void *)header;
 
 		offset += header->size;
 		if (header->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE) {
@@ -722,6 +795,9 @@ static void mtk_raw_apply_params(struct mtk_raw *raw, const struct v4l2_isp_buff
 		case MT6833_RAW_PARAMS_WB:
 			mtk_raw_write_pair(raw, RAW_WB_GAIN(0), wb->b, wb->gb);
 			mtk_raw_write_pair(raw, RAW_WB_GAIN(1), wb->gr, wb->r);
+			break;
+		case MT6833_RAW_PARAMS_TONE_MAP:
+			mtk_raw_apply_tone_map(raw, tone_map->coef);
 			break;
 		}
 	}
@@ -793,7 +869,7 @@ static void mtk_raw_fill_counters(struct mtk_raw *raw, u32 dma)
 {
 	static const struct mtk_raw_port *const ports[] = {
 		&mtk_raw_imgo, &mtk_raw_rrzo, &mtk_raw_aao, &mtk_raw_aaho,
-		&mtk_raw_afo,
+		&mtk_raw_afo, &mtk_raw_lceso, &mtk_raw_lcesho,
 	};
 	u32 low = 0;
 
@@ -841,6 +917,12 @@ static void mtk_raw_queue_next(struct mtk_raw *raw)
 			mtk_raw_write(raw, RAW_AFO_BASE + RAW_PORT_ADDR,
 				      addr + offsetof(struct mt6833_raw_stats, focus));
 			dma = mtk_raw_aao.dma | mtk_raw_aaho.dma | mtk_raw_afo.dma;
+			break;
+		case MTK_RAW_NODE_TONE_MAP:
+			mtk_raw_write(raw, RAW_LCESO_BASE + RAW_PORT_ADDR, addr);
+			mtk_raw_write(raw, RAW_LCESHO_BASE + RAW_PORT_ADDR,
+				      addr + offsetof(struct mt6833_tone_map, histograms));
+			dma = mtk_raw_lceso.dma | mtk_raw_lcesho.dma;
 			break;
 		}
 		active |= dma;
@@ -996,7 +1078,7 @@ static int mtk_raw_disable_streams(struct v4l2_subdev *sd,
 
 static bool mtk_raw_is_meta_pad(unsigned int pad)
 {
-	return pad == MTK_RAW_PAD_STATS || pad == MTK_RAW_PAD_PARAMS;
+	return pad >= MTK_RAW_PAD_STATS;
 }
 
 static int mtk_raw_enum_mbus_code(struct v4l2_subdev *sd,
@@ -1196,7 +1278,7 @@ static struct mtk_raw_buffer *to_mtk_raw_buffer(struct vb2_buffer *vb)
 
 static bool mtk_raw_node_is_meta(const struct mtk_raw_node *node)
 {
-	return node->id == MTK_RAW_NODE_STATS || node->id == MTK_RAW_NODE_PARAMS;
+	return node->id >= MTK_RAW_NODE_STATS;
 }
 
 static unsigned int mtk_raw_node_pad(const struct mtk_raw_node *node)
@@ -1214,6 +1296,7 @@ static const struct v4l2_isp_params_block_type_info mtk_raw_params_info[] = {
 	[MT6833_RAW_PARAMS_DGN] = { .size = sizeof(struct mt6833_raw_params_dgn) },
 	[MT6833_RAW_PARAMS_LSC] = { .size = sizeof(struct mt6833_raw_params_lsc) },
 	[MT6833_RAW_PARAMS_WB] = { .size = sizeof(struct mt6833_raw_params_wb) },
+	[MT6833_RAW_PARAMS_TONE_MAP] = { .size = sizeof(struct mt6833_raw_params_tone_map) },
 };
 
 static int mtk_raw_queue_setup(struct vb2_queue *vq, unsigned int *num_buffers,
@@ -1507,8 +1590,17 @@ static int mtk_raw_enum_meta(struct file *file, void *fh, struct v4l2_fmtdesc *f
 		return -EINVAL;
 
 	f->pixelformat = node->meta.dataformat;
-	strscpy(f->description, node->id == MTK_RAW_NODE_STATS ?
-		"MT6833 Raw Statistics" : "MT6833 Raw Parameters", sizeof(f->description));
+	switch (node->id) {
+	case MTK_RAW_NODE_STATS:
+		strscpy(f->description, "MT6833 Raw Statistics");
+		break;
+	case MTK_RAW_NODE_TONE_MAP:
+		strscpy(f->description, "MT6833 Tone Map");
+		break;
+	default:
+		strscpy(f->description, "MT6833 Raw Parameters");
+		break;
+	}
 
 	return 0;
 }
@@ -1627,6 +1719,16 @@ static const struct {
 		.meta = {
 			.dataformat = V4L2_META_FMT_MT6833_RAW_STATS,
 			.buffersize = sizeof(struct mt6833_raw_stats),
+		},
+	},
+	[MTK_RAW_NODE_TONE_MAP] = {
+		.name = "mtk-raw tone map",
+		.ioctl_ops = &mtk_raw_stats_ioctl_ops,
+		.type = V4L2_BUF_TYPE_META_CAPTURE,
+		.caps = V4L2_CAP_META_CAPTURE,
+		.meta = {
+			.dataformat = V4L2_META_FMT_MT6833_TONE_MAP,
+			.buffersize = sizeof(struct mt6833_tone_map),
 		},
 	},
 	[MTK_RAW_NODE_PARAMS] = {
@@ -1808,6 +1910,7 @@ static int mtk_raw_register_subdev(struct mtk_raw *raw)
 	raw->pads[MTK_RAW_PAD_RAW].flags = MEDIA_PAD_FL_SOURCE;
 	raw->pads[MTK_RAW_PAD_SCALED].flags = MEDIA_PAD_FL_SOURCE;
 	raw->pads[MTK_RAW_PAD_STATS].flags = MEDIA_PAD_FL_SOURCE;
+	raw->pads[MTK_RAW_PAD_TONE_MAP].flags = MEDIA_PAD_FL_SOURCE;
 	raw->pads[MTK_RAW_PAD_PARAMS].flags = MEDIA_PAD_FL_SINK;
 	ret = media_entity_pads_init(&sd->entity, MTK_RAW_NUM_PADS, raw->pads);
 	if (ret)

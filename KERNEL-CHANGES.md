@@ -17,6 +17,7 @@ These can conflict when moving to a newer kernel.
 | File | Change | Can go when |
 |---|---|---|
 | `drivers/gpu/drm/mediatek/mtk_dsi.c` | C-PHY support: lane rate, signal timing and blanking. Used if the PHY has `phy-type = <PHY_TYPE_CPHY>` | mainline supports C-PHY here |
+| `drivers/media/i2c/ov8856.c` | Front camera sensor. New: runs from a 24 MHz clock with two data lanes, with its own PLL settings; it only knew 19.2 MHz. Fix: only setting the format changes the pixel order. Reading or trying a format, or opening the device, reset it, so streams with the order that is not the default failed to start | upstream has the fix and 24 MHz support |
 | `drivers/usb/typec/tcpm/tcpci_mt6360.c` | Turns on the alert interrupts at the end of init, so cables are noticed | upstream has its own fix |
 | `drivers/usb/musb/musb_core.c`, `musb_gadget.c`, `musb_gadget.h` | Two backports by Elvira Khabirova: no lost USB packets, no stuck endpoints | we move to v7.5, which should have them |
 
@@ -90,8 +91,8 @@ One or a few lines each, to build the new files below.
 | `drivers/phy/mediatek/phy-mtk-mipi-csi-mt6833.c` | Camera receiver PHY |
 | `drivers/media/platform/mediatek/isp6s/mtk_seninf.c` | Camera receivers and the muxes behind them |
 | `drivers/media/platform/mediatek/isp6s/mtk_camsv.c` | CAMSV unit, writes the rear sensor's pixels for phase detection to memory |
-| `drivers/media/platform/mediatek/isp6s/mtk_raw.c`, `mtk_raw_regs.h` | First stage of the image processor, raw pictures in full and scaled, corrections, lens shading, removal of outlier pixels, statistics |
-| `drivers/media/platform/mediatek/isp6s/mtk_dip.c`, `mtk_dip_regs.h` | Second stage of the image processor, raw to NV12 through the command engine, with black level, lens shading, white balance, color matrix, gamma, sharpening and noise reduction, also with the previous picture. Separate nodes for preview and photos |
+| `drivers/media/platform/mediatek/isp6s/mtk_raw.c`, `mtk_raw_regs.h` | First stage of the image processor, raw pictures in full and scaled, corrections, lens shading, removal of outlier pixels, statistics, a small brightness map for the tone curve |
+| `drivers/media/platform/mediatek/isp6s/mtk_dip.c`, `mtk_dip_regs.h` | Second stage of the image processor, raw to NV12 through the command engine, with black level, lens shading, white balance, color matrix, gamma, two tone curves, sharpening and noise reduction, also with the previous picture. Separate nodes for preview and photos |
 | `drivers/media/platform/mediatek/isp6s/mtk_dip_strips.c`, `.h` | Cuts pictures into strips and writes their tables |
 | `drivers/media/platform/mediatek/venc/mtk_venc.c`, `mtk_venc_regs.h` | H.264 video encoder, up to 1920x1920, without firmware |
 | `drivers/media/platform/mediatek/venc/mtk_venc_h264.c`, `.h` | Writes the stream headers |

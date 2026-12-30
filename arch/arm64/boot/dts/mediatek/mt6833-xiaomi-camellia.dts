@@ -484,6 +484,11 @@
 	remote-endpoint = <&rear_camera_out>;
 };
 
+&seninf_in2 {
+	data-lanes = <1 2>;
+	remote-endpoint = <&front_camera_out>;
+};
+
 &spi2 {
 	mediatek,pad-select = <0>;
 	pinctrl-names = "default";
@@ -597,6 +602,39 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c4_pins>;
 	status = "okay";
+
+	camera@10 {
+		compatible = "ovti,ov8856";
+		reg = <0x10>;
+		clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+		clock-names = "xvclk";
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+		assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&front_camera_pins>;
+		reset-gpios = <&pio 54 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
+		avdd-supply = <&cam_avdd2>;
+		dvdd-supply = <&cam_dvdd2>;
+		orientation = <0>;
+		rotation = <90>;
+
+		port {
+			front_camera_out: endpoint {
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <720000000 360000000>;
+				remote-endpoint = <&seninf_in2>;
+			};
+		};
+	};
+
+	eeprom@51 {
+		compatible = "atmel,24c64";
+		reg = <0x51>;
+		label = "front-camera";
+		vcc-supply = <&mt6359_vcamio_ldo_reg>;
+		read-only;
+	};
 };
 
 &i2c7 {
@@ -863,6 +901,12 @@
 	rear_camera_pins: rear-camera-pins {
 		pins {
 			pinmux = <PINMUX_GPIO50__FUNC_CMMCLK1>;
+		};
+	};
+
+	front_camera_pins: front-camera-pins {
+		pins {
+			pinmux = <PINMUX_GPIO49__FUNC_CMMCLK0>;
 		};
 	};
 

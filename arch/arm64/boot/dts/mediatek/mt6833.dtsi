@@ -1552,6 +1552,12 @@
 					seninf_in1: endpoint { };
 				};
 
+				port@2 {
+					reg = <2>;
+
+					seninf_in2: endpoint { };
+				};
+
 				port@4 {
 					reg = <4>;
 
@@ -1599,6 +1605,8 @@
 				 <&iommu0 M4U_PORT_L16_CAM_RRZO_R1_A>,
 				 <&iommu0 M4U_PORT_L16_CAM_AAO_R1_A>,
 				 <&iommu0 M4U_PORT_L16_CAM_AFO_R1_A>,
+				 <&iommu0 M4U_PORT_L16_CAM_LCESO_R1_A>,
+				 <&iommu0 M4U_PORT_L16_CAM_LTMSO_R1_A>,
 				 <&iommu0 M4U_PORT_L16_CAM_AAHO_R1_A>,
 				 <&iommu0 M4U_PORT_L16_CAM_LSCI_R1_A>;
 			power-domains = <&spm MT6833_POWER_DOMAIN_CAM_RAWA>;

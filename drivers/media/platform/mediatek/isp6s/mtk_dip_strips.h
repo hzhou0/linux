@@ -22,6 +22,8 @@
 #define DIP_BLOCK_OBC			BIT(7)
 #define DIP_BLOCK_WB			BIT(8)
 #define DIP_BLOCK_LSC			BIT(9)
+#define DIP_BLOCK_DCE			BIT(10)
+#define DIP_BLOCK_DCES			BIT(11)
 
 /* Lens shading: cells in both directions, and bytes of a cell */
 #define DIP_LSC_CELLS			16
@@ -34,6 +36,10 @@
 /* What fits in NR3D's line memory */
 #define DIP_STRIP_MAX_NR3D		576
 #define DIP_MAX_STRIPS			16
+/* Positions in the tone map */
+#define DIP_LCE_FRAC_BITS		15
+/* Bytes of the histograms of a strip */
+#define DIP_DCES_BYTES			512
 /* Positions of the units that measure the distance from the center */
 #define DIP_SLK_FRAC_BITS		11
 /* The noise grain covers whole tiles of this size */
@@ -50,6 +56,16 @@ struct mtk_dip_strip {
 	struct mtk_dip_range out;
 };
 
+/* Where the picture is in the tone map */
+struct mtk_dip_tone_map {
+	unsigned int width;
+	unsigned int height;
+	u32 x;
+	u32 y;
+	u32 step_x;
+	u32 step_y;
+};
+
 struct mtk_dip_picture {
 	unsigned int width;
 	unsigned int height;
@@ -59,6 +75,8 @@ struct mtk_dip_picture {
 	unsigned int pixel_id;
 	/* DIP_BLOCK_* and DIP_OUTPUT_* */
 	u32 blocks;
+	/* With DIP_BLOCK_LCE */
+	struct mtk_dip_tone_map tone_map;
 };
 
 int mtk_dip_cut_strips(const struct mtk_dip_picture *pic,
@@ -75,6 +93,7 @@ static inline unsigned int mtk_dip_lsc_last_cell_size(unsigned int size)
 }
 
 int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
-		       const struct mtk_dip_strip *strip, u32 *words);
+		       const struct mtk_dip_strip *strip, unsigned int index,
+		       u32 *words);
 
 #endif /* __MTK_DIP_STRIPS_H__ */

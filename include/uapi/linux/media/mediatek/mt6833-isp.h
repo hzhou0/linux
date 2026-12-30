@@ -34,7 +34,9 @@
 
 #define V4L2_META_FMT_MT6833_RAW_PARAMS	v4l2_fourcc('M', '8', 'R', 'P')
 #define V4L2_META_FMT_MT6833_RAW_STATS	v4l2_fourcc('M', '8', 'R', 'S')
+#define V4L2_META_FMT_MT6833_TONE_MAP	v4l2_fourcc('M', '8', 'T', 'M')
 #define V4L2_META_FMT_MT6833_DIP_PARAMS	v4l2_fourcc('M', '8', 'D', 'P')
+#define V4L2_META_FMT_MT6833_DIP_STATS	v4l2_fourcc('M', '8', 'D', 'S')
 
 /* Raw unit: parameters */
 
@@ -43,6 +45,7 @@ enum mt6833_raw_params_type {
 	MT6833_RAW_PARAMS_DGN,
 	MT6833_RAW_PARAMS_LSC,
 	MT6833_RAW_PARAMS_WB,
+	MT6833_RAW_PARAMS_TONE_MAP,
 };
 
 /**
@@ -117,11 +120,26 @@ struct mt6833_raw_params_lsc {
 	struct mt6833_raw_lsc_color cells[MT6833_RAW_LSC_CELLS][MT6833_RAW_LSC_CELLS][4];
 };
 
+/**
+ * struct mt6833_raw_params_tone_map - What the tone map calls bright
+ * @header: block header, type MT6833_RAW_PARAMS_TONE_MAP
+ * @coef: the color matrix that the picture gets later. Rows for red, green and
+ *	  blue output, columns for the input. 512 is 1.0, the range is -4096 to
+ *	  4095.
+ * @reserved: set to 0
+ */
+struct mt6833_raw_params_tone_map {
+	struct v4l2_isp_block_header header;
+	__s16 coef[3][3];
+	__u16 reserved[3];
+};
+
 #define MT6833_RAW_PARAMS_MAX_SIZE			\
 	(sizeof(struct mt6833_raw_params_blc) +		\
 	 sizeof(struct mt6833_raw_params_dgn) +		\
 	 sizeof(struct mt6833_raw_params_lsc) +		\
-	 sizeof(struct mt6833_raw_params_wb))
+	 sizeof(struct mt6833_raw_params_wb) +		\
+	 sizeof(struct mt6833_raw_params_tone_map))
 
 /* Raw unit: statistics */
 
@@ -143,7 +161,7 @@ struct mt6833_raw_params_lsc {
  * @luma: bits 11 to 0 are the brightness
  * @reserved: unknown
  *
- * Pictures wider than 3264 pixels are halved in both directions first. Windows
+ * Pictures wider than 3280 pixels are halved in both directions first. Windows
  * are as large as the picture allows, in steps of 4 columns and 2 rows, and lie
  * in the center.
  */
@@ -189,6 +207,28 @@ struct mt6833_raw_stats {
 	struct mt6833_raw_focus_window focus[MT6833_RAW_FOCUS_WINDOWS_V][MT6833_RAW_FOCUS_WINDOWS_H];
 };
 
+#define MT6833_TONE_MAP_WIDTH		400
+#define MT6833_TONE_MAP_HEIGHT		300
+#define MT6833_TONE_MAP_HISTOGRAMS	4
+#define MT6833_TONE_MAP_BINS		128
+
+/**
+ * struct mt6833_tone_map - Small picture of the brightness
+ * @log: 1024 * log10 of the brightness on a 12-bit scale, by row and column.
+ *	 Each value stands for 10 x 10 pixels of the sensor's picture. What is
+ *	 left over in a row is not written.
+ * @histograms: 24-bit counts, most significant byte first, by brightness in
+ *		steps of 32. The first one is for all values. The second and the
+ *		third are for values that differ from their neighbors, the fourth
+ *		is for the differences.
+ *
+ * The DIP takes the same buffer to brighten dark areas.
+ */
+struct mt6833_tone_map {
+	__u16 log[MT6833_TONE_MAP_HEIGHT][MT6833_TONE_MAP_WIDTH];
+	__u8 histograms[MT6833_TONE_MAP_HISTOGRAMS][MT6833_TONE_MAP_BINS][3];
+};
+
 /* DIP: parameters. A block that is disabled goes back to its default. */
 
 enum mt6833_dip_params_type {
@@ -203,6 +243,10 @@ enum mt6833_dip_params_type {
 	MT6833_DIP_PARAMS_BLC,
 	MT6833_DIP_PARAMS_WB,
 	MT6833_DIP_PARAMS_LSC,
+	MT6833_DIP_PARAMS_IGGM,
+	MT6833_DIP_PARAMS_LCE,
+	MT6833_DIP_PARAMS_GGM3,
+	MT6833_DIP_PARAMS_DCE,
 };
 
 #define MT6833_DIP_DM_WORDS		26
@@ -238,7 +282,8 @@ struct mt6833_dip_params_ccm {
 
 /**
  * struct mt6833_dip_params_ggm - Gamma
- * @header: block header, type MT6833_DIP_PARAMS_GGM
+ * @header: block header, type MT6833_DIP_PARAMS_GGM, or MT6833_DIP_PARAMS_GGM3
+ *	    for the one behind the LCE
  * @r: red output, 0 to 1023, by input
  * @g: green output
  * @b: blue output
@@ -315,6 +360,89 @@ struct mt6833_dip_params_nr3d {
 	__u32 regs[MT6833_DIP_NR3D_WORDS];
 };
 
+#define MT6833_DIP_LCE_POINTS		8
+#define MT6833_DIP_DCE_POINTS		64
+
+/**
+ * struct mt6833_dip_params_iggm - Inverse of the gamma, in front of the tone map
+ * @header: block header, type MT6833_DIP_PARAMS_IGGM
+ * @r: red output, 0 to 4095, by input. The input is 0 to 1022 in steps of 8 up
+ *     to 768, steps of 4 up to 896, and steps of 2 above.
+ * @g: green output
+ * @b: blue output
+ */
+struct mt6833_dip_params_iggm {
+	struct v4l2_isp_block_header header;
+	__u16 r[MT6833_DIP_GGM_POINTS];
+	__u16 g[MT6833_DIP_GGM_POINTS];
+	__u16 b[MT6833_DIP_GGM_POINTS];
+};
+
+/**
+ * struct mt6833_dip_params_lce - Tone curve that keeps the local contrast
+ * @header: block header, type MT6833_DIP_PARAMS_LCE
+ * @in: brightness, in the units of the tone map
+ * @mid: what the brightness of an area becomes. Its details move along.
+ * @out: what @mid becomes, for each pixel
+ * @max_slope: limit for the details' contrast, 64 is 1.0
+ * @min_slope: lower limit
+ * @width: the tone map's size
+ * @height: the tone map's size
+ * @reserved: set to 0
+ * @x: position of the picture's first pixel in the tone map, 32768 is one value
+ * @y: position of the first line
+ * @step_x: distance of the pixels in the tone map, less than 32768
+ * @step_y: distance of the lines
+ *
+ * Like NR3D this only applies to the picture that it comes with, which then also
+ * takes a buffer from the node for the tone map. The gamma has to be off here:
+ * MT6833_DIP_PARAMS_IGGM takes it back, and MT6833_DIP_PARAMS_GGM3 puts it on again.
+ */
+struct mt6833_dip_params_lce {
+	struct v4l2_isp_block_header header;
+	__u16 in[MT6833_DIP_LCE_POINTS];
+	__u16 mid[MT6833_DIP_LCE_POINTS];
+	__u16 out[MT6833_DIP_LCE_POINTS];
+	__u8 max_slope;
+	__u8 min_slope;
+	__u16 width;
+	__u16 height;
+	__u16 reserved;
+	__u32 x;
+	__u32 y;
+	__u16 step_x;
+	__u16 step_y;
+	__u32 reserved2;
+};
+
+/**
+ * struct mt6833_dip_params_dce - Tone curve after the gamma
+ * @header: block header, type MT6833_DIP_PARAMS_DCE
+ * @curve: output, 0 to 1024, for inputs of 16, 32 and so on up to 1024
+ */
+struct mt6833_dip_params_dce {
+	struct v4l2_isp_block_header header;
+	__u16 curve[MT6833_DIP_DCE_POINTS];
+};
+
+/* DIP: statistics */
+
+#define MT6833_DIP_MAX_STRIPS		16
+#define MT6833_DIP_STATS_BINS		64
+
+/**
+ * struct mt6833_dip_stats - Histograms in front of the DCE curve
+ * @detail: how much the pixels differ from their neighbors, by brightness
+ * @luma: number of pixels, by brightness
+ *
+ * The DIP divides a picture into strips. The buffer holds one of these for each
+ * strip, up to MT6833_DIP_MAX_STRIPS.
+ */
+struct mt6833_dip_stats {
+	__u32 detail[MT6833_DIP_STATS_BINS];
+	__u32 luma[MT6833_DIP_STATS_BINS];
+};
+
 #define MT6833_DIP_PARAMS_MAX_SIZE			\
 	(sizeof(struct mt6833_dip_params_dm) +		\
 	 sizeof(struct mt6833_dip_params_ccm) +		\
@@ -326,6 +454,10 @@ struct mt6833_dip_params_nr3d {
 	 sizeof(struct mt6833_dip_params_nr3d) +	\
 	 sizeof(struct mt6833_raw_params_blc) +		\
 	 sizeof(struct mt6833_raw_params_wb) +		\
-	 sizeof(struct mt6833_raw_params_lsc))
+	 sizeof(struct mt6833_raw_params_lsc) +		\
+	 sizeof(struct mt6833_dip_params_iggm) +	\
+	 sizeof(struct mt6833_dip_params_lce) +		\
+	 sizeof(struct mt6833_dip_params_ggm) +		\
+	 sizeof(struct mt6833_dip_params_dce))
 
 #endif /* _UAPI_MT6833_ISP_H_ */

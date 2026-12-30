@@ -29,6 +29,9 @@
 #define TDR1_COLOR			BIT(5)
 #define TDR1_CRP			BIT(12)
 #define TDR1_CRSP			BIT(16)
+#define TDR1_DCE			BIT(20)
+#define TDR1_DCES			BIT(21)
+#define TDR1_DCESO			BIT(22)
 #define TDR1_DM				BIT(26)
 #define TDR1_EE				BIT(28)
 #define TDR2_G2C			BIT(0)
@@ -41,6 +44,8 @@
 #define TDR2_IMG3O			BIT(10)
 #define TDR2_IMGCI			BIT(12)
 #define TDR2_IMGI			BIT(13)
+#define TDR2_LCE			BIT(14)
+#define TDR2_LCEI			BIT(15)
 #define TDR2_LSC			BIT(17)
 #define TDR2_NDG			BIT(24)
 #define TDR2_NDG2			BIT(25)
@@ -81,6 +86,10 @@
 #define DIP_IN_ALIGN			16
 /* DMA starts and ends on whole words; unpackers skip the rest */
 #define DIP_DMA_ALIGN			4
+/* What LCE reads of the tone map: aligned, with some values more at the end */
+#define DIP_LCE_START_ALIGN		8
+#define DIP_LCE_END_ALIGN		4
+#define DIP_LCE_MARGIN			4
 
 enum mtk_dip_stage {
 	DIP_OBC,
@@ -223,16 +232,38 @@ static void mtk_dip_add_lsc(struct mtk_dip_table *t, const struct mtk_dip_pictur
 			 mtk_dip_lsc_last_cell_size(pic->height));
 }
 
+/* The part of the tone map for a strip, and the first pixel's position */
+static u32 mtk_dip_lce_window(const struct mtk_dip_tone_map *map,
+			      const struct mtk_dip_range *r, struct mtk_dip_range *window)
+{
+	u32 pos = map->x + r->start * map->step_x;
+	u32 end = (map->x + r->end * map->step_x) >> DIP_LCE_FRAC_BITS;
+
+	window->start = ALIGN_DOWN(pos >> DIP_LCE_FRAC_BITS, DIP_LCE_START_ALIGN);
+	window->end = min(ALIGN(end + DIP_LCE_MARGIN, DIP_LCE_END_ALIGN),
+			  map->width) - 1;
+
+	return pos - (window->start << DIP_LCE_FRAC_BITS);
+}
+
+static void mtk_dip_add_position(struct mtk_dip_table *t, u32 pos)
+{
+	mtk_dip_add_pair(t, pos & GENMASK(DIP_LCE_FRAC_BITS - 1, 0),
+			 pos >> DIP_LCE_FRAC_BITS);
+}
+
 /**
  * mtk_dip_fill_strip - Write the table of one strip
  * @pic: the picture
  * @strip: the columns that the strip reads and writes
+ * @index: the number of the strip
  * @words: the table, with room for DIP_STRIP_MAX_WORDS
  *
  * Return: the number of words, or -EINVAL if the strip reads too little.
  */
 int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
-		       const struct mtk_dip_strip *strip, u32 *words)
+		       const struct mtk_dip_strip *strip, unsigned int index,
+		       u32 *words)
 {
 	/* What each stage gets and what it passes on */
 	struct mtk_dip_range in[DIP_NUM_STAGES], out[DIP_NUM_STAGES];
@@ -248,6 +279,8 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 	bool wb = pic->blocks & DIP_BLOCK_WB;
 	bool lsc = pic->blocks & DIP_BLOCK_LSC;
 	bool planes = pic->blocks & DIP_OUTPUT_3_PLANES;
+	bool lce = pic->blocks & DIP_BLOCK_LCE;
+	bool dces = pic->blocks & DIP_BLOCK_DCES;
 	unsigned int out_width = mtk_dip_width(&strip->out);
 	unsigned int height = pic->height;
 	u32 edge = TDR_EDGE_TOP_BOTTOM;
@@ -277,12 +310,14 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 		   (nr3d ? TDR0_C02 : 0);
 	words[1] = TDR1_C42D2 | TDR1_CCM | TDR1_CRP | TDR1_CRSP | TDR1_DM |
 		   (cnr ? TDR1_CNR : 0) | (color ? TDR1_COLOR : 0) |
-		   (ee ? TDR1_EE : 0);
+		   (ee ? TDR1_EE : 0) | (dces ? TDR1_DCES | TDR1_DCESO : 0) |
+		   (pic->blocks & DIP_BLOCK_DCE ? TDR1_DCE : 0);
 	words[2] = TDR2_G2C | TDR2_G2CX | TDR2_GGM | TDR2_GGM3 | TDR2_IGGM |
 		   TDR2_IMG3BO | (planes ? TDR2_IMG3CO : 0) | TDR2_IMG3O |
 		   TDR2_IMGI | (ynr ? TDR2_NDG : 0) |
 		   (cnr ? TDR2_NDG2 : 0) | (nr3d ? TDR2_NR3D : 0) |
-		   (obc ? TDR2_OBC : 0) | (lsc ? TDR2_IMGCI | TDR2_LSC : 0);
+		   (obc ? TDR2_OBC : 0) | (lsc ? TDR2_IMGCI | TDR2_LSC : 0) |
+		   (lce ? TDR2_LCE | TDR2_LCEI : 0);
 	words[3] = TDR3_PAK6 | TDR3_PAK7 | (planes ? TDR3_PAK8 : 0) |
 		   TDR3_PLNW1 | TDR3_SLK1 | (ynr ? TDR3_SLK2 : 0) |
 		   (cnr ? TDR3_SLK3 : 0) | (ee ? TDR3_SLK4 : 0) |
@@ -314,6 +349,14 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 	mtk_dip_add_pair(&t, height, 0);
 	mtk_dip_add_pair(&t, out_width - 1, 0);
 	mtk_dip_add(&t, height - 1);
+	if (dces) {
+		/* Count each pixel in the strip that writes it */
+		mtk_dip_add_crop(&t, strip->out.start - out[DIP_LCE].start,
+				 strip->out.end - out[DIP_LCE].start, height);
+		mtk_dip_add_pair(&t, mtk_dip_width(&out[DIP_LCE]), height);
+		mtk_dip_add(&t, 1);
+		mtk_dip_add_output(&t, index * DIP_DCES_BYTES, DIP_DCES_BYTES, 1);
+	}
 	mtk_dip_add(&t, edge);	/* DM */
 	if (ee)
 		mtk_dip_add(&t, edge);
@@ -329,6 +372,17 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 	if (lsc)
 		mtk_dip_add_lsc_table(&t, first_cell, last_cell);
 	mtk_dip_add_input(&t, &strip->in, pic->bits_per_pixel, height);
+	if (lce) {
+		struct mtk_dip_range window;
+		u32 pos = mtk_dip_lce_window(&pic->tone_map, &in[DIP_LCE], &window);
+
+		mtk_dip_add_position(&t, pos);
+		mtk_dip_add_position(&t, pic->tone_map.y);
+		mtk_dip_add_pair(&t, mtk_dip_width(&in[DIP_LCE]), height);
+		mtk_dip_add_pair(&t, mtk_dip_width(&window), pic->tone_map.height);
+		mtk_dip_add(&t, edge);
+		mtk_dip_add_input(&t, &window, 16, pic->tone_map.height);
+	}
 	if (lsc)
 		mtk_dip_add_lsc(&t, pic, &out[DIP_OBC], first_cell, last_cell);
 	if (ynr)

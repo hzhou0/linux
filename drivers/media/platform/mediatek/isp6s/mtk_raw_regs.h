@@ -20,6 +20,7 @@
 #define RAW_EN_MRG_R7			BIT(9)
 #define RAW_EN_FG			BIT(10)
 #define RAW_EN_MRG_R5			BIT(11)
+#define RAW_EN_LCES			BIT(12)
 #define RAW_EN_AA			BIT(17)
 #define RAW_EN_CRP_R3			BIT(19)
 #define RAW_EN_TOP			BIT(20)
@@ -45,6 +46,8 @@
 #define RAW_DMA_AAO			BIT(8)
 #define RAW_DMA_AAHO			BIT(9)
 #define RAW_DMA_AFO			BIT(10)
+#define RAW_DMA_LCESO			BIT(13)
+#define RAW_DMA_LCESHO			BIT(14)
 #define RAW_DMA2_LSCI			BIT(3)
 #define RAW_DB_EN(n)			(0x0020 + 4 * (n))
 #define RAW_DCM_DIS(n)			(0x0030 + 4 * (n))
@@ -132,6 +135,29 @@
 #define RAW_MRG_R5_CTL_DEFAULT		0x001f0110
 #define RAW_MRG_R5_CROP			0x07c4
 #define RAW_MRG_R5_LINES		0x07c8
+/* The small picture of the brightness */
+#define RAW_LCES_IN			0x0804
+#define RAW_LCES_OUT			0x0808
+#define RAW_LCES_EN			0x080c
+#define RAW_LCES_STEP_H			0x0810
+#define RAW_LCES_STEP_V			0x0814
+#define RAW_LCES_STEP_BITS		21
+#define RAW_LCES_WB(n)			(0x0824 + 4 * (n))
+#define RAW_LCES_WB_ONE			0x200
+#define RAW_LCES_CCM(n)			(0x082c + 4 * (n))
+#define RAW_LCES_CCM_LOW		GENMASK(12, 0)
+#define RAW_LCES_CCM_HIGH		GENMASK(28, 16)
+#define RAW_LCES_CCM_BITS		9
+/* How much a value has to differ from its neighbors to count as detail */
+#define RAW_LCES_DETAIL			0x0840
+#define RAW_LCES_DETAIL_DEFAULT		0x0001012c
+#define RAW_LCES_BLEND			0x0844
+#define RAW_LCES_BLEND_DEFAULT		0x80050640
+/* Bit 0 is for halved pictures */
+#define RAW_LCES_CTL			0x0880
+#define RAW_LCES_CTL_DEFAULT		0x30
+/* Pixels of the sensor per value */
+#define RAW_LCES_SCALE			10
 #define RAW_BIN_CTL			0x0d80
 #define RAW_BIN_CTL_DEFAULT		2
 #define RAW_MRG_R5_CTL2			0x11c0
@@ -195,6 +221,8 @@
 #define RAW_FBC_AAO			0x0e38
 #define RAW_FBC_AAHO			0x0ea8
 #define RAW_FBC_AFO			0x0e30
+#define RAW_FBC_LCESO			0x0e20
+#define RAW_FBC_LCESHO			0x0e28
 #define RAW_FBC_CTL1_MODE		BIT(11)
 #define RAW_FBC_CTL1_EN			BIT(15)
 #define RAW_FBC_CTL2			0x0004
@@ -220,6 +248,8 @@
 #define RAW_AAHO_BASE			0x4430
 #define RAW_AAO_BASE			0x44a0
 #define RAW_AFO_BASE			0x4510
+#define RAW_LCESO_BASE			0x4660
+#define RAW_LCESHO_BASE			0x46d0
 #define RAW_IMGO_BASE			0x4820
 #define RAW_RRZO_BASE			0x4900
 #define RAW_PORT_ADDR			0x00
