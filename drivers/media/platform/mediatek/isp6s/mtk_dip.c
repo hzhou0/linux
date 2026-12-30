@@ -15,6 +15,7 @@
 #include <linux/mailbox/mtk-cmdq-mailbox.h>
 #include <linux/mailbox_client.h>
 #include <linux/mailbox_controller.h>
+#include <linux/math.h>
 #include <linux/media/mediatek/mt6833-isp.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
@@ -101,6 +102,8 @@ struct mtk_dip_config {
 	__le32 unused;
 	__le32 regs[DIP_NUM_REG_BYTES / 4] __aligned(MTK_DIP_CONFIG_ALIGN);
 	__le32 strips[DIP_MAX_STRIPS][DIP_STRIP_MAX_WORDS] __aligned(MTK_DIP_CONFIG_ALIGN);
+	struct mt6833_raw_lsc_color lsc[DIP_LSC_CELLS][DIP_LSC_CELLS][4]
+		__aligned(MTK_DIP_CONFIG_ALIGN);
 };
 
 /* A set of nodes with its own sizes and settings. The sets take turns. */
@@ -181,9 +184,6 @@ static const u32 mtk_dip_dm[MT6833_DIP_DM_WORDS] = {
 	0x00017894, 0x000000c0,
 };
 
-/* No dependence on the distance from the picture's center */
-static const u32 mtk_dip_slk[12];
-
 /* Q9. The last three words are the control and chroma fading. */
 static const u32 mtk_dip_ccm_identity[] = {
 	0x00000200, 0x00000000, 0x02000000, 0x00000000, 0x00000000, 0x00000200,
@@ -222,13 +222,14 @@ static const u32 mtk_dip_picture_start[] = { DIP_PICTURE_START_EN };
 
 static const struct mtk_dip_block mtk_dip_blocks[] = {
 	{ 0x38, DIP_OBC, DIP_OBC_WORDS },
+	{ 0x3b, DIP_LSC, DIP_LSC_WORDS },
 	{ 0x3c, DIP_WB, DIP_WB_WORDS },
 	{ 0x41, DIP_DM, ARRAY_SIZE(mtk_dip_dm), mtk_dip_dm },
-	{ 0x42, DIP_SLK1, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
+	{ 0x42, DIP_SLK1, DIP_SLK_WORDS },
 	{ 0x47, DIP_CCM, ARRAY_SIZE(mtk_dip_ccm_identity), mtk_dip_ccm_identity },
 	{ 0x49, DIP_GGM, 194, NULL, 192, DIP_GGM_CTL_OFF },
 	{ 0x52, DIP_G2CX, 13, mtk_dip_rgb_to_yuv },
-	{ 0x55, DIP_SLK2, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
+	{ 0x55, DIP_SLK2, DIP_SLK_WORDS },
 	{ 0x56, DIP_NDG1, DIP_NDG_WORDS },
 	{ 0x58, DIP_YNR, MT6833_DIP_YNR_WORDS },
 	{ 0x69, DIP_C2G, 6, mtk_dip_yuv_to_rgb },
@@ -236,13 +237,13 @@ static const struct mtk_dip_block mtk_dip_blocks[] = {
 	{ 0x6d, DIP_GGM3, 194, NULL, 192, DIP_GGM_CTL_OFF },
 	{ 0x70, DIP_G2C, 6, mtk_dip_rgb_to_yuv },
 	{ 0x72, DIP_EE, MT6833_DIP_EE_WORDS },
-	{ 0x73, DIP_SLK4, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
+	{ 0x73, DIP_SLK4, DIP_SLK_WORDS },
 	{ 0x77, DIP_CNR, MT6833_DIP_CNR_WORDS },
-	{ 0x78, DIP_SLK3, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
+	{ 0x78, DIP_SLK3, DIP_SLK_WORDS },
 	{ 0x79, DIP_NDG2, DIP_NDG_WORDS },
 	{ 0x7e, DIP_COLOR, MT6833_DIP_COLOR_WORDS },
 	{ 0x81, DIP_NR3D, MT6833_DIP_NR3D_WORDS },
-	{ 0x82, DIP_SLK5, ARRAY_SIZE(mtk_dip_slk), mtk_dip_slk },
+	{ 0x82, DIP_SLK5, DIP_SLK_WORDS },
 	{ 0x96, DIP_PICTURE_START, ARRAY_SIZE(mtk_dip_picture_start),
 	  mtk_dip_picture_start },
 };
@@ -437,6 +438,15 @@ static void mtk_dip_apply_params(struct mtk_dip_pipe *pipe, const struct v4l2_is
 				pipe->blocks |= DIP_BLOCK_WB;
 			}
 			break;
+		case MT6833_DIP_PARAMS_LSC:
+			pipe->blocks &= ~DIP_BLOCK_LSC;
+			if (block) {
+				const struct mt6833_raw_params_lsc *lsc = block;
+
+				memcpy(pipe->config->lsc, lsc->cells, sizeof(lsc->cells));
+				pipe->blocks |= DIP_BLOCK_LSC;
+			}
+			break;
 		}
 		offset += header->size;
 	}
@@ -456,6 +466,56 @@ static void mtk_dip_set_grain(struct mtk_dip_pipe *pipe, u16 offset, unsigned in
 		mtk_dip_set_block(pipe, offset, i, regs[i]);
 }
 
+static void mtk_dip_set_lsc_cells(struct mtk_dip_pipe *pipe, unsigned int width,
+				  unsigned int height)
+{
+	u32 num = FIELD_PREP(DIP_LSC_CELLS_NUM, 2 * (DIP_LSC_CELLS - 1));
+
+	mtk_dip_set_block(pipe, DIP_LSC, DIP_LSC_CTL, DIP_LSC_CTL_DEFAULT);
+	mtk_dip_set_block(pipe, DIP_LSC, DIP_LSC_CELLS_H, num |
+			  FIELD_PREP(DIP_LSC_CELLS_SIZE, mtk_dip_lsc_cell_size(width)));
+	mtk_dip_set_block(pipe, DIP_LSC, DIP_LSC_CELLS_V, num |
+			  FIELD_PREP(DIP_LSC_CELLS_SIZE, mtk_dip_lsc_cell_size(height)));
+	mtk_dip_set_block(pipe, DIP_LSC, DIP_LSC_LAST_CELL,
+			  mtk_dip_lsc_last_cell_size(width) << 16 |
+			  mtk_dip_lsc_last_cell_size(height));
+	mtk_dip_set_block(pipe, DIP_LSC, DIP_LSC_RATIO(0), DIP_LSC_RATIO_FULL);
+	mtk_dip_set_block(pipe, DIP_LSC, DIP_LSC_RATIO(1), DIP_LSC_RATIO_FULL);
+}
+
+/*
+ * The units that tell other blocks how far a pixel is from the center: 0 there,
+ * and 0x80, 0xc0 and 0xff on three circles.
+ */
+static void mtk_dip_set_radius(struct mtk_dip_pipe *pipe, unsigned int width,
+			       unsigned int height)
+{
+	static const u16 units[] = { DIP_SLK1, DIP_SLK2, DIP_SLK3, DIP_SLK4, DIP_SLK5 };
+	/* The circles, in 1/1000 of the way to the corner */
+	static const u16 circles[] = { 296, 592, 789 };
+	unsigned int corner = int_sqrt(width * width + height * height) / 2;
+	unsigned int radius[ARRAY_SIZE(circles)];
+	u32 regs[DIP_SLK_WORDS] = {};
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(circles); i++)
+		radius[i] = DIV_ROUND_CLOSEST(corner * circles[i], 1000);
+
+	regs[DIP_SLK_CENTER] = height / 2 << 16 | width / 2;
+	regs[DIP_SLK_RADIUS(0)] = radius[1] << 16 | radius[0];
+	regs[DIP_SLK_RADIUS(1)] = DIP_SLK_MAX_RADIUS << 16 | radius[2];
+	regs[DIP_SLK_GAIN] = 0x00ffc080;
+	regs[DIP_SLK_STEP] = BIT(DIP_SLK_FRAC_BITS) << 16 | BIT(DIP_SLK_FRAC_BITS);
+	/* The slopes between them. The first one has a bit less. */
+	regs[DIP_SLK_SLOPE(0)] = (0x80 << 15) / radius[0];
+	regs[DIP_SLK_SLOPE(1)] = (0x40 << 16) / (radius[1] - radius[0]);
+	regs[DIP_SLK_SLOPE(2)] = (0x40 << 16) / (radius[2] - radius[1]);
+	regs[DIP_SLK_SLOPE(3)] = (0x40 << 16) / (corner - radius[2]);
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(units); i++)
+		for (unsigned int j = 0; j < ARRAY_SIZE(regs); j++)
+			mtk_dip_set_block(pipe, units[i], j, regs[j]);
+}
+
 /* The settings that depend on the picture */
 static void mtk_dip_set_picture(struct mtk_dip_pipe *pipe, unsigned int width,
 				unsigned int height)
@@ -470,6 +530,8 @@ static void mtk_dip_set_picture(struct mtk_dip_pipe *pipe, unsigned int width,
 	if (format->full_green)
 		*input |= cpu_to_le32(DIP_DM_INPUT_FULL_G);
 
+	mtk_dip_set_lsc_cells(pipe, width, height);
+	mtk_dip_set_radius(pipe, width, height);
 	mtk_dip_set_grain(pipe, DIP_NDG1, width, height);
 	mtk_dip_set_grain(pipe, DIP_NDG2, width, height);
 	if (!(pipe->blocks & DIP_BLOCK_NR3D))
@@ -483,8 +545,7 @@ static void mtk_dip_set_picture(struct mtk_dip_pipe *pipe, unsigned int width,
 	}
 	nr3d[DIP_NR3D_COUNTERS] = cpu_to_le32(counters);
 	nr3d[DIP_NR3D_SIZE] = cpu_to_le32(height << 16 | width);
-	/* The strength doesn't depend on the distance from the center */
-	nr3d[DIP_NR3D_SL2] |= cpu_to_le32(DIP_NR3D_SL2_OFF);
+	nr3d[DIP_NR3D_SL2] &= ~cpu_to_le32(DIP_NR3D_SL2_OFF);
 }
 
 /* -----------------------------------------------------------------------------
@@ -554,6 +615,14 @@ static void mtk_dip_write_frame(struct mtk_dip_pipe *pipe, dma_addr_t in, dma_ad
 		en[0] |= DIP_RGB_EN1_OBC;
 	if (pipe->blocks & DIP_BLOCK_WB)
 		en[0] |= DIP_RGB_EN1_WB;
+	if (pipe->blocks & DIP_BLOCK_LSC) {
+		en[0] |= DIP_RGB_EN1_LSC;
+		en[4] |= DIP_DMA_EN1_IMGCI;
+		mtk_dip_write_channel(dip, DIP_IMGCI, pipe->config_addr +
+				      offsetof(struct mtk_dip_config, lsc),
+				      sizeof(pipe->config->lsc[0]), DIP_LSC_CELLS,
+				      sizeof(pipe->config->lsc[0]));
+	}
 	if (pipe->blocks & DIP_BLOCK_YNR) {
 		en[2] |= DIP_YUV_EN1_YNR | DIP_YUV_EN1_NDG1;
 		en[3] |= DIP_YUV_EN2_SLK2;
@@ -893,6 +962,7 @@ static const struct v4l2_isp_params_block_type_info mtk_dip_params_info[] = {
 		.block_validate = mtk_dip_validate_blc,
 	},
 	[MT6833_DIP_PARAMS_WB] = { .size = sizeof(struct mt6833_raw_params_wb) },
+	[MT6833_DIP_PARAMS_LSC] = { .size = sizeof(struct mt6833_raw_params_lsc) },
 };
 
 static int mtk_dip_queue_setup(struct vb2_queue *vq, unsigned int *num_buffers,
@@ -1339,6 +1409,7 @@ static void mtk_dip_init_hw(struct mtk_dip *dip)
 		u32 con[3];
 	} channels[] = {
 		{ DIP_IMGI, { 0x80000100, 0x01000100, 0x00ab008b } },
+		{ DIP_IMGCI, { 0x80000080, 0x00800080, 0x00550045 } },
 		{ DIP_VIPI, { 0x80000080, 0x00800080, 0x00550045 } },
 		{ DIP_VIPBI, { 0x80000040, 0x00400040, 0x002b0023 } },
 		{ DIP_IMG3O, { 0x80000080, 0x00800080, 0x00550045 } },

@@ -452,6 +452,19 @@ static void mtk_raw_setup_stats(struct mtk_raw *raw, const struct mtk_raw_size *
 			   MT6833_RAW_HISTOGRAMS_SIZE);
 }
 
+/* Removes single pixels that stand out. The fields are not understood. */
+static const u32 mtk_raw_bpc[] = {
+	0xc0000000, 0x005c01f4, 0x03c60588, 0x053b0600, 0x051a0e94, 0x93000000,
+	0x00b40324, 0x02f00658, 0x0720e600, 0x530a2400, 0x01414640, 0x24800000,
+	0x06402800, 0x80000000, 0x00000000, 0x20040090, 0x00000000, 0x08400000,
+	0x20000000, 0x02860007, 0x78000000, 0x05000000, 0x01ffe000, 0x01fffffe,
+	0x01fffffe, 0x01ffe000, 0x01fffffe, 0x01fffffe, 0x01ffe000, 0x01fffffe,
+	0x01fffffe, 0x01ffe000, 0x01fffffe, 0x01fffffe, 0x00000078, 0x40040000,
+	0x40040000, 0x50000000, 0xf8000000, 0x05000000, 0x00000000, 0x00000000,
+	0x00000000, 0x00000000, 0x00000000, 0xfffc0000, 0xfffc0000, 0xfffc0000,
+	0xfffc0000, 0xf0800000,
+};
+
 static void mtk_raw_setup_lsc(struct mtk_raw *raw, const struct mtk_raw_size *size)
 {
 	/* The table is laid over pairs of pixels, the last cell takes the rest */
@@ -544,10 +557,12 @@ static void mtk_raw_setup(struct mtk_raw *raw, struct v4l2_subdev_state *state)
 		dma |= mtk_raw_aao.dma | mtk_raw_aaho.dma;
 	}
 	if (raw->nodes_active & MTK_RAW_NODES_PROCESSED) {
-		raw->en |= RAW_EN_SEP_R2 | RAW_EN_MRG_R5;
+		raw->en |= RAW_EN_BPC | RAW_EN_SEP_R2 | RAW_EN_MRG_R5;
 		en2 |= RAW_EN2_CRP_R5 | RAW_EN2_MRG_R5 | (size.half ? RAW_EN2_BIN : 0);
 	}
 	mtk_raw_setup_lsc(raw, &size);
+	for (unsigned int i = 0; i < ARRAY_SIZE(mtk_raw_bpc); i++)
+		mtk_raw_write(raw, RAW_BPC_BASE + 4 * i, mtk_raw_bpc[i]);
 
 	mtk_raw_write(raw, RAW_EN, raw->en);
 	mtk_raw_write(raw, RAW_EN2, en2);

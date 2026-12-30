@@ -178,6 +178,7 @@ enum mt6833_dip_params_type {
 	MT6833_DIP_PARAMS_NR3D,
 	MT6833_DIP_PARAMS_BLC,
 	MT6833_DIP_PARAMS_WB,
+	MT6833_DIP_PARAMS_LSC,
 };
 
 #define MT6833_DIP_DM_WORDS		26
@@ -300,6 +301,7 @@ struct mt6833_dip_params_nr3d {
 	 sizeof(struct mt6833_dip_params_color) +	\
 	 sizeof(struct mt6833_dip_params_nr3d) +	\
 	 sizeof(struct mt6833_raw_params_blc) +		\
-	 sizeof(struct mt6833_raw_params_wb))
+	 sizeof(struct mt6833_raw_params_wb) +		\
+	 sizeof(struct mt6833_raw_params_lsc))
 
 #endif /* _UAPI_MT6833_ISP_H_ */

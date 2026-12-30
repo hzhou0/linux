@@ -39,7 +39,9 @@
 #define TDR2_IMG3BO			BIT(8)
 #define TDR2_IMG3CO			BIT(9)
 #define TDR2_IMG3O			BIT(10)
+#define TDR2_IMGCI			BIT(12)
 #define TDR2_IMGI			BIT(13)
+#define TDR2_LSC			BIT(17)
 #define TDR2_NDG			BIT(24)
 #define TDR2_NDG2			BIT(25)
 #define TDR2_NR3D			BIT(26)
@@ -74,7 +76,6 @@
 #define TDR_EDGE_RIGHT			BIT(1)
 #define TDR_EDGE_TOP_BOTTOM		GENMASK(3, 2)
 
-#define DIP_SLK_FRAC_BITS		11
 #define DIP_OUT_ALIGN			16
 /* The unpacker does not skip bits, so strips start on whole words */
 #define DIP_IN_ALIGN			16
@@ -192,6 +193,36 @@ static void mtk_dip_add_noise(struct mtk_dip_table *t, const struct mtk_dip_rang
 	mtk_dip_add_crop(t, r->start - offset, r->end - offset, height);
 }
 
+/* The cells that a strip starts and ends in */
+static void mtk_dip_lsc_cells(const struct mtk_dip_picture *pic,
+			      const struct mtk_dip_range *r, int *first, int *last)
+{
+	int width = 2 * mtk_dip_lsc_cell_size(pic->width);
+
+	*first = min(r->start / width, DIP_LSC_CELLS - 1);
+	*last = min(r->end / width, DIP_LSC_CELLS - 1);
+}
+
+static void mtk_dip_add_lsc_table(struct mtk_dip_table *t, int first, int last)
+{
+	mtk_dip_add(t, first * DIP_LSC_CELL_BYTES);
+	mtk_dip_add_pair(t, (last - first + 1) * DIP_LSC_CELL_BYTES - 1,
+			 DIP_LSC_CELLS - 1);
+}
+
+static void mtk_dip_add_lsc(struct mtk_dip_table *t, const struct mtk_dip_picture *pic,
+			    const struct mtk_dip_range *r, int first, int last)
+{
+	unsigned int width = mtk_dip_lsc_cell_size(pic->width);
+
+	mtk_dip_add_pair(t, width, mtk_dip_lsc_cell_size(pic->height));
+	mtk_dip_add_pair(t, r->start / 2 - first * width, 0);
+	mtk_dip_add_pair(t, last - first, DIP_LSC_CELLS - 1);
+	mtk_dip_add_pair(t, last == DIP_LSC_CELLS - 1 ?
+			 mtk_dip_lsc_last_cell_size(pic->width) : width,
+			 mtk_dip_lsc_last_cell_size(pic->height));
+}
+
 /**
  * mtk_dip_fill_strip - Write the table of one strip
  * @pic: the picture
@@ -215,10 +246,12 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 	bool nr3d = pic->blocks & DIP_BLOCK_NR3D;
 	bool obc = pic->blocks & DIP_BLOCK_OBC;
 	bool wb = pic->blocks & DIP_BLOCK_WB;
+	bool lsc = pic->blocks & DIP_BLOCK_LSC;
 	bool planes = pic->blocks & DIP_OUTPUT_3_PLANES;
 	unsigned int out_width = mtk_dip_width(&strip->out);
 	unsigned int height = pic->height;
 	u32 edge = TDR_EDGE_TOP_BOTTOM;
+	int first_cell, last_cell;
 
 	if (!strip->in.start)
 		edge |= TDR_EDGE_LEFT;
@@ -237,6 +270,7 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 	}
 	if (last->start > strip->out.start || last->end < strip->out.end)
 		return -EINVAL;
+	mtk_dip_lsc_cells(pic, &out[DIP_OBC], &first_cell, &last_cell);
 
 	words[0] = TDR0_LAST_IRQ | FIELD_PREP(TDR0_PIXEL_ID, pic->pixel_id) |
 		   TDR0_C24D3 | TDR0_C2G | TDR0_C42 |
@@ -248,7 +282,7 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 		   TDR2_IMG3BO | (planes ? TDR2_IMG3CO : 0) | TDR2_IMG3O |
 		   TDR2_IMGI | (ynr ? TDR2_NDG : 0) |
 		   (cnr ? TDR2_NDG2 : 0) | (nr3d ? TDR2_NR3D : 0) |
-		   (obc ? TDR2_OBC : 0);
+		   (obc ? TDR2_OBC : 0) | (lsc ? TDR2_IMGCI | TDR2_LSC : 0);
 	words[3] = TDR3_PAK6 | TDR3_PAK7 | (planes ? TDR3_PAK8 : 0) |
 		   TDR3_PLNW1 | TDR3_SLK1 | (ynr ? TDR3_SLK2 : 0) |
 		   (cnr ? TDR3_SLK3 : 0) | (ee ? TDR3_SLK4 : 0) |
@@ -292,7 +326,11 @@ int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 		mtk_dip_add_output(&t, strip->out.start, out_width, height / 2);
 	}
 	mtk_dip_add_output(&t, strip->out.start, out_width, height);
+	if (lsc)
+		mtk_dip_add_lsc_table(&t, first_cell, last_cell);
 	mtk_dip_add_input(&t, &strip->in, pic->bits_per_pixel, height);
+	if (lsc)
+		mtk_dip_add_lsc(&t, pic, &out[DIP_OBC], first_cell, last_cell);
 	if (ynr)
 		mtk_dip_add_noise(&t, &out[DIP_YNR], height);
 	if (cnr)

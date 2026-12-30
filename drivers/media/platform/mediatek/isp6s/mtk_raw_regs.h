@@ -12,6 +12,7 @@
 #define RAW_EN				0x0004
 #define RAW_EN_TG			BIT(0)
 #define RAW_EN_SEP			BIT(1)
+#define RAW_EN_BPC			BIT(2)
 #define RAW_EN_OBC			BIT(3)
 #define RAW_EN_DGN			BIT(5)
 #define RAW_EN_LSC			BIT(6)
@@ -95,6 +96,7 @@
 #define RAW_MRG_R3_CROP			0x2744
 #define RAW_MRG_R3_LINES		0x2748
 
+#define RAW_BPC_BASE			0x03c0
 #define RAW_OBC_DBS			0x04c4
 #define RAW_OBC_GRAY_BLEND(n)		(0x04c8 + 4 * (n))
 #define RAW_OBC_WB_RB			0x0504

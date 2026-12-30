@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VIDEO_MEDIATEK_VENC
+	tristate "MediaTek MT6833 video encoder driver"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on MTK_CMDQ
+	depends on V4L_MEM2MEM_DRIVERS
+	depends on VIDEO_DEV && OF && PM
+	select V4L2_MEM2MEM_DEV
+	select VIDEOBUF2_DMA_CONTIG
+	help
+	  This driver supports the H.264 encoder of the MediaTek MT6833. It
+	  programs the hardware itself, so it needs no firmware.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called mtk-venc.

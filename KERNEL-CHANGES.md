@@ -81,16 +81,20 @@ One or a few lines each, to build the new files below.
 | `drivers/clk/mediatek/clk-mt6833-mfgcfg.c` | GPU clock |
 | `drivers/clk/mediatek/clk-mt6833-mm.c` | Display clocks |
 | `drivers/clk/mediatek/clk-mt6833-cam.c` | Camera clocks |
+| `drivers/clk/mediatek/clk-mt6833-venc.c` | Video encoder clocks |
 | `drivers/clk/mediatek/clk-mt6833-img.c` | Image processor clocks |
 | `drivers/pinctrl/mediatek/pinctrl-mt6833.c`, `pinctrl-mtk-mt6833.h` | Pins |
-| `drivers/pmdomain/mediatek/mt6833-pm-domains.h` | Power domains: audio, wireless, GPU, display, camera, image processor |
+| `drivers/pmdomain/mediatek/mt6833-pm-domains.h` | Power domains: audio, wireless, GPU, display, camera, image processor, video encoder |
 | `drivers/soc/mediatek/mt6833-mmsys.h` | Display routing table |
 | `drivers/phy/mediatek/phy-mtk-mipi-dsi-mt6833.c` | Display transmitter, C-PHY only |
 | `drivers/phy/mediatek/phy-mtk-mipi-csi-mt6833.c` | Camera receiver PHY |
 | `drivers/media/platform/mediatek/isp6s/mtk_seninf.c` | Camera receivers and the muxes behind them |
-| `drivers/media/platform/mediatek/isp6s/mtk_raw.c`, `mtk_raw_regs.h` | First stage of the image processor, raw pictures in full and scaled, corrections, statistics |
-| `drivers/media/platform/mediatek/isp6s/mtk_dip.c`, `mtk_dip_regs.h` | Second stage of the image processor, raw to NV12 through the command engine, with black level, white balance, color matrix, gamma, sharpening and noise reduction, also with the previous picture. Separate nodes for preview and photos |
+| `drivers/media/platform/mediatek/isp6s/mtk_raw.c`, `mtk_raw_regs.h` | First stage of the image processor, raw pictures in full and scaled, corrections, lens shading, removal of outlier pixels, statistics |
+| `drivers/media/platform/mediatek/isp6s/mtk_dip.c`, `mtk_dip_regs.h` | Second stage of the image processor, raw to NV12 through the command engine, with black level, lens shading, white balance, color matrix, gamma, sharpening and noise reduction, also with the previous picture. Separate nodes for preview and photos |
 | `drivers/media/platform/mediatek/isp6s/mtk_dip_strips.c`, `.h` | Cuts pictures into strips and writes their tables |
+| `drivers/media/platform/mediatek/venc/mtk_venc.c`, `mtk_venc_regs.h` | H.264 video encoder, up to 1920x1920, without firmware |
+| `drivers/media/platform/mediatek/venc/mtk_venc_h264.c`, `.h` | Writes the stream headers |
+| `drivers/media/platform/mediatek/venc/mtk_venc_rc.c`, `.h` | Picks the quality of each picture for a wanted bitrate |
 | `include/uapi/linux/media/mediatek/mt6833-isp.h` | Raw formats, settings and statistics of the image processor, for programs |
 
 The clock drivers are by Akari Tsuyukusa and the pin driver by evilMyQueen, both

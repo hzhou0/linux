@@ -690,6 +690,16 @@
 							#power-domain-cells = <0>;
 						};
 					};
+
+					power-domain@10 {
+						reg = <MT6833_POWER_DOMAIN_VENC>;
+						clocks = <&topckgen CLK_TOP_VENC_SEL>,
+							 <&vencsys CLK_VENC_SET0_LARB>,
+							 <&vencsys CLK_VENC_SET5_GALS>;
+						clock-names = "venc", "venc-0", "venc-1";
+						mediatek,infracfg = <&infracfg_ao>;
+						#power-domain-cells = <0>;
+					};
 				};
 			};
 
@@ -1369,7 +1379,7 @@
 		iommu0: m4u@14016000 {
 			compatible = "mediatek,mt6833-m4u", "mediatek,mt8192-m4u";
 			reg = <0 0x14016000 0 0x1000>;
-			mediatek,larbs = <&larb0>, <&larb1>, <&larb9>, <&larb13>,
+			mediatek,larbs = <&larb0>, <&larb1>, <&larb7>, <&larb9>, <&larb13>,
 					 <&larb14>, <&larb16>;
 			interrupts = <GIC_SPI 271 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_SMI_IOMMU>;
@@ -1421,6 +1431,43 @@
 			mediatek,larb-id = <9>;
 			mediatek,smi = <&smi_common>;
 			power-domains = <&spm MT6833_POWER_DOMAIN_ISP>;
+		};
+
+		vencsys: clock-controller@17000000 {
+			compatible = "mediatek,mt6833-vencsys";
+			reg = <0 0x17000000 0 0x1000>;
+			#clock-cells = <1>;
+		};
+
+		larb7: smi@17010000 {
+			compatible = "mediatek,mt6833-smi-larb";
+			reg = <0 0x17010000 0 0x1000>;
+			clocks = <&vencsys CLK_VENC_SET1_VENC>,
+				 <&vencsys CLK_VENC_SET0_LARB>;
+			clock-names = "apb", "smi";
+			mediatek,larb-id = <7>;
+			mediatek,smi = <&smi_common>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_VENC>;
+		};
+
+		venc: video-encoder@17020000 {
+			compatible = "mediatek,mt6833-venc";
+			reg = <0 0x17020000 0 0x2000>;
+			interrupts = <GIC_SPI 310 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&vencsys CLK_VENC_SET1_VENC>;
+			iommus = <&iommu0 M4U_PORT_L7_VENC_RCPU>,
+				 <&iommu0 M4U_PORT_L7_VENC_REC>,
+				 <&iommu0 M4U_PORT_L7_VENC_BSDMA>,
+				 <&iommu0 M4U_PORT_L7_VENC_SV_COMV>,
+				 <&iommu0 M4U_PORT_L7_VENC_RD_COMV>,
+				 <&iommu0 M4U_PORT_L7_VENC_CUR_LUMA>,
+				 <&iommu0 M4U_PORT_L7_VENC_CUR_CHROMA>,
+				 <&iommu0 M4U_PORT_L7_VENC_REF_LUMA>,
+				 <&iommu0 M4U_PORT_L7_VENC_REF_CHROMA>;
+			mboxes = <&gce 1 CMDQ_THR_PRIO_1>;
+			mediatek,gce-client-reg = <&gce SUBSYS_1702XXXX 0 0>;
+			mediatek,gce-events = <CMDQ_EVENT_VENC_CMDQ_FRAME_DONE>;
+			power-domains = <&spm MT6833_POWER_DOMAIN_VENC>;
 		};
 
 		wifi: wifi@18000000 {

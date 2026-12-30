@@ -26,6 +26,7 @@
 
 /* Memory channels */
 #define DIP_IMGI			DIP_REG(0x0200)
+#define DIP_IMGCI			DIP_REG(0x0330)
 #define DIP_VIPI			DIP_REG(0x0800)
 #define DIP_VIPBI			DIP_REG(0x0830)
 #define DIP_IMG3O			DIP_REG(0x0890)
@@ -44,6 +45,7 @@
 #define DIP_RGB_EN1			DIP_REG(0x1010)
 #define DIP_RGB_EN1_UNPACK		BIT(0)
 #define DIP_RGB_EN1_OBC			BIT(5)
+#define DIP_RGB_EN1_LSC			BIT(8)
 #define DIP_RGB_EN1_WB			BIT(9)
 #define DIP_RGB_EN1_DM			BIT(12)
 #define DIP_RGB_EN1_SLK1		BIT(20)
@@ -81,6 +83,7 @@
 #define DIP_YUV_EN3			DIP_REG(0x1020)
 #define DIP_DMA_EN1			DIP_REG(0x1024)
 #define DIP_DMA_EN1_IMGI		BIT(0)
+#define DIP_DMA_EN1_IMGCI		BIT(2)
 #define DIP_DMA_EN1_ALWAYS		BIT(29)
 #define DIP_DMA_EN2			DIP_REG(0x1028)
 #define DIP_DMA_EN2_VIPI		BIT(0)
@@ -141,12 +144,30 @@
 #define DIP_OBC_GAIN_ONE		512
 #define DIP_OBC_OFFSET(n)		(23 + (n))
 #define DIP_OBC_OFFSET_MASK		GENMASK(21, 0)
+#define DIP_LSC				0x2340
+#define DIP_LSC_WORDS			9
+#define DIP_LSC_CTL			0
+#define DIP_LSC_CTL_DEFAULT		0x70400000
+#define DIP_LSC_CELLS_H			1
+#define DIP_LSC_CELLS_V			2
+#define DIP_LSC_CELLS_NUM		GENMASK(20, 12)
+#define DIP_LSC_CELLS_SIZE		GENMASK(11, 0)
+#define DIP_LSC_LAST_CELL		3
+#define DIP_LSC_RATIO(n)		((n) ? 8 : 4)
+#define DIP_LSC_RATIO_FULL		0x20202020
 #define DIP_WB				0x2380
 #define DIP_WB_WORDS			3
 #define DIP_DM				0x25c0
 #define DIP_DM_INPUT			13
 #define DIP_DM_INPUT_FULL_G		BIT(10)
 #define DIP_SLK1			0x2640
+#define DIP_SLK_WORDS			12
+#define DIP_SLK_CENTER			0
+#define DIP_SLK_RADIUS(n)		(1 + (n))
+#define DIP_SLK_MAX_RADIUS		0x4000
+#define DIP_SLK_GAIN			3
+#define DIP_SLK_STEP			4
+#define DIP_SLK_SLOPE(n)		(7 + (n))
 #define DIP_CCM				0x3040
 /* Of a matrix: two coefficients per word, the third of a row alone */
 #define DIP_MATRIX_LOW			GENMASK(12, 0)

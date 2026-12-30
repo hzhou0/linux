@@ -21,6 +21,11 @@
 /* For raw pictures that the first stage did not correct */
 #define DIP_BLOCK_OBC			BIT(7)
 #define DIP_BLOCK_WB			BIT(8)
+#define DIP_BLOCK_LSC			BIT(9)
+
+/* Lens shading: cells in both directions, and bytes of a cell */
+#define DIP_LSC_CELLS			16
+#define DIP_LSC_CELL_BYTES		96
 
 #define DIP_STRIP_MAX_WORDS		128
 #define DIP_STRIP_MAX_INPUT		704
@@ -29,6 +34,8 @@
 /* What fits in NR3D's line memory */
 #define DIP_STRIP_MAX_NR3D		576
 #define DIP_MAX_STRIPS			16
+/* Positions of the units that measure the distance from the center */
+#define DIP_SLK_FRAC_BITS		11
 /* The noise grain covers whole tiles of this size */
 #define DIP_NDG_ALIGN			16
 
@@ -56,6 +63,17 @@ struct mtk_dip_picture {
 
 int mtk_dip_cut_strips(const struct mtk_dip_picture *pic,
 		       struct mtk_dip_strip *strips, unsigned int max_strips);
+/* In units of two pixels. The last cell is larger, as it gets the rest. */
+static inline unsigned int mtk_dip_lsc_cell_size(unsigned int size)
+{
+	return size / 2 / DIP_LSC_CELLS;
+}
+
+static inline unsigned int mtk_dip_lsc_last_cell_size(unsigned int size)
+{
+	return size / 2 - (DIP_LSC_CELLS - 1) * mtk_dip_lsc_cell_size(size);
+}
+
 int mtk_dip_fill_strip(const struct mtk_dip_picture *pic,
 		       const struct mtk_dip_strip *strip, u32 *words);
 
