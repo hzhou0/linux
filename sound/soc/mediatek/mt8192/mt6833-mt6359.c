@@ -13,10 +13,12 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/pm_runtime.h>
+#include <sound/jack.h>
 #include <sound/pcm_params.h>
 #include <sound/soc.h>
 
 #include "../../codecs/mt6359.h"
+#include "../../codecs/mt6359-accdet.h"
 #include "../common/mtk-afe-platform-driver.h"
 #include "../common/mtk-soc-card.h"
 #include "../common/mtk-soundcard-driver.h"
@@ -25,6 +27,42 @@
 #include "mt8192-afe-gpio.h"
 
 #define DRIVER_NAME "mt6833_mt6359"
+
+enum {
+	MT6833_JACK_HEADSET,
+	MT6833_JACK_MAX,
+};
+
+static struct snd_soc_jack_pin mt6833_headset_jack_pins[] = {
+	{
+		.pin = "Headphone",
+		.mask = SND_JACK_HEADPHONE,
+	},
+	{
+		.pin = "Headset Mic",
+		.mask = SND_JACK_MICROPHONE,
+	},
+};
+
+static int mt6833_mt6359_accdet_init(struct snd_soc_pcm_runtime *rtd)
+{
+	struct mtk_soc_card_data *soc_card_data = snd_soc_card_get_drvdata(rtd->card);
+	struct snd_soc_jack *jack = &soc_card_data->card_data->jacks[MT6833_JACK_HEADSET];
+	int ret;
+
+	if (!soc_card_data->accdet)
+		return 0;
+
+	ret = snd_soc_card_jack_new_pins(rtd->card, "Headset Jack",
+					 SND_JACK_HEADSET | SND_JACK_BTN_0 |
+					 SND_JACK_BTN_1 | SND_JACK_BTN_2,
+					 jack, mt6833_headset_jack_pins,
+					 ARRAY_SIZE(mt6833_headset_jack_pins));
+	if (ret)
+		return ret;
+
+	return mt6359_accdet_enable_jack_detect(soc_card_data->accdet, jack);
+}
 
 static int mt6833_mt6359_mtkaif_calibration(struct snd_soc_pcm_runtime *rtd)
 {
@@ -194,6 +232,7 @@ static int mt6833_mt6359_init(struct snd_soc_pcm_runtime *rtd)
 		snd_soc_rtd_to_codec(rtd, 0)->component;
 	struct mtk_base_afe *afe = snd_soc_component_get_drvdata(cmpnt_afe);
 	struct mt8192_afe_private *afe_priv = afe->platform_priv;
+	int ret;
 
 	/* set mtkaif protocol */
 	mt6359_set_mtkaif_protocol(cmpnt_codec,
@@ -201,7 +240,11 @@ static int mt6833_mt6359_init(struct snd_soc_pcm_runtime *rtd)
 	afe_priv->mtkaif_protocol = MTKAIF_PROTOCOL_2_CLK_P2;
 
 	/* mtkaif calibration */
-	return mt6833_mt6359_mtkaif_calibration(rtd);
+	ret = mt6833_mt6359_mtkaif_calibration(rtd);
+	if (ret)
+		return ret;
+
+	return mt6833_mt6359_accdet_init(rtd);
 }
 
 static int mt6833_i2s_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
@@ -351,15 +394,22 @@ static struct snd_soc_dai_link mt6833_mt6359_dai_links[] = {
 
 static const struct snd_soc_dapm_widget camellia_widgets[] = {
 	SND_SOC_DAPM_SPK("Speaker", NULL),
+	SND_SOC_DAPM_HP("Headphone", NULL),
+	SND_SOC_DAPM_MIC("Headset Mic", NULL),
 };
 
 static const struct snd_soc_dapm_route camellia_routes[] = {
 	{ "FS1815 IN", NULL, "LINEOUT L" },
 	{ "Speaker", NULL, "FS1815 OUT" },
+	{ "Headphone", NULL, "Headphone L" },
+	{ "Headphone", NULL, "Headphone R" },
+	{ "AIN1", NULL, "Headset Mic" },
 };
 
 static const struct snd_kcontrol_new camellia_controls[] = {
 	SOC_DAPM_PIN_SWITCH("Speaker"),
+	SOC_DAPM_PIN_SWITCH("Headphone"),
+	SOC_DAPM_PIN_SWITCH("Headset Mic"),
 };
 
 static struct snd_soc_card mt6833_mt6359_card = {
@@ -374,6 +424,11 @@ static int mt6833_mt6359_soc_card_probe(struct mtk_soc_card_data *soc_card_data,
 {
 	struct snd_soc_card *card = soc_card_data->card_data->card;
 	int ret;
+
+	/* The common probe doesn't wait for the jack detection. */
+	if (of_property_present(card->dev->of_node, "mediatek,accdet") &&
+	    !soc_card_data->accdet)
+		return -EPROBE_DEFER;
 
 	ret = mt8192_afe_gpio_init(card->dev);
 	if (ret)
@@ -430,6 +485,7 @@ static const struct mtk_soundcard_pdata mt6833_mt6359_pdata = {
 	.card_name = "mt6833-mt6359",
 	.card_data = &(struct mtk_platform_card_data) {
 		.card = &mt6833_mt6359_card,
+		.num_jacks = MT6833_JACK_MAX,
 		.pcm_constraints = mt6833_pcm_constraints,
 		.num_pcm_constraints = ARRAY_SIZE(mt6833_pcm_constraints),
 	},

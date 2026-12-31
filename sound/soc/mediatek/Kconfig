@@ -324,8 +324,9 @@ config SND_SOC_MT8192
 
 config SND_SOC_MT6833_MT6359
 	tristate "ASoC Audio driver for MT6833 with MT6359 codec"
-	depends on SND_SOC_MT8192 && MTK_PMIC_WRAP
+	depends on SND_SOC_MT8192 && MTK_PMIC_WRAP && IIO
 	select SND_SOC_MT6359
+	select SND_SOC_MT6359_ACCDET
 	help
 	  Enable the MT6833 sound card connected to the MT6359 codec.
 
