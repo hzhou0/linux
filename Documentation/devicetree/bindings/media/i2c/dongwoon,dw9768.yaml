@@ -71,6 +71,16 @@ properties:
       - 5    #  Dividing Rate -  4
     default: 1
 
+  nvmem-cells:
+    items:
+      - description:
+          Position of the lens for infinity, 16 bits, big endian. The lens
+          rests near it without power.
+
+  nvmem-cell-names:
+    items:
+      - const: infinity
+
 required:
   - compatible
   - reg

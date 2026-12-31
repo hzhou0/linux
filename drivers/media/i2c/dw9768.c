@@ -4,6 +4,7 @@
 #include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/nvmem-consumer.h>
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
 #include <media/v4l2-async.h>
@@ -92,6 +93,9 @@
  */
 #define DW9768_MOVE_STEPS			16
 
+/* Position of the lens without power, if the module's EEPROM doesn't give one */
+#define GT9764_REST_POS				480
+
 static const char * const dw9768_supply_names[] = {
 	"vin",	/* Digital I/O power */
 	"vdd",	/* Digital core power */
@@ -108,6 +112,7 @@ struct dw9768 {
 	u32 aac_timing;
 	u32 clock_presc;
 	u32 move_delay_us;
+	int rest_pos;
 };
 
 static inline struct dw9768 *sd_to_dw9768(struct v4l2_subdev *subdev)
@@ -216,10 +221,31 @@ static int dw9768_set_dac(struct dw9768 *dw9768, u16 val)
 	return i2c_smbus_write_word_swapped(client, DW9768_MSB_ADDR, val);
 }
 
+/* Move in steps, so that the lens doesn't hit its stop */
+static int dw9768_move(struct dw9768 *dw9768, int from, int to)
+{
+	struct i2c_client *client = v4l2_get_subdevdata(&dw9768->sd);
+	int step = from < to ? DW9768_MOVE_STEPS : -DW9768_MOVE_STEPS;
+	int val = from + (to - from) % DW9768_MOVE_STEPS;
+	int ret;
+
+	for (;; val += step) {
+		ret = dw9768_set_dac(dw9768, val);
+		if (ret) {
+			dev_err(&client->dev, "I2C write fail: %d", ret);
+			return ret;
+		}
+		usleep_range(dw9768->move_delay_us,
+			     dw9768->move_delay_us + 1000);
+		if (val == to)
+			return 0;
+	}
+}
+
 static int dw9768_init(struct dw9768 *dw9768)
 {
 	struct i2c_client *client = v4l2_get_subdevdata(&dw9768->sd);
-	int ret, val;
+	int ret;
 
 	/* Reset DW9768_RING_PD_CONTROL_REG to default status 0x00 */
 	ret = i2c_smbus_write_byte_data(client, DW9768_RING_PD_CONTROL_REG,
@@ -263,36 +289,17 @@ static int dw9768_init(struct dw9768 *dw9768)
 			return ret;
 	}
 
-	for (val = dw9768->focus->val % DW9768_MOVE_STEPS;
-	     val <= dw9768->focus->val;
-	     val += DW9768_MOVE_STEPS) {
-		ret = dw9768_set_dac(dw9768, val);
-		if (ret) {
-			dev_err(&client->dev, "I2C failure: %d", ret);
-			return ret;
-		}
-		usleep_range(dw9768->move_delay_us,
-			     dw9768->move_delay_us + 1000);
-	}
-
-	return 0;
+	return dw9768_move(dw9768, dw9768->rest_pos, dw9768->focus->val);
 }
 
 static int dw9768_release(struct dw9768 *dw9768)
 {
 	struct i2c_client *client = v4l2_get_subdevdata(&dw9768->sd);
-	int ret, val;
+	int ret;
 
-	val = round_down(dw9768->focus->val, DW9768_MOVE_STEPS);
-	for ( ; val >= 0; val -= DW9768_MOVE_STEPS) {
-		ret = dw9768_set_dac(dw9768, val);
-		if (ret) {
-			dev_err(&client->dev, "I2C write fail: %d", ret);
-			return ret;
-		}
-		usleep_range(dw9768->move_delay_us,
-			     dw9768->move_delay_us + 1000);
-	}
+	ret = dw9768_move(dw9768, dw9768->focus->val, dw9768->rest_pos);
+	if (ret)
+		return ret;
 
 	ret = i2c_smbus_write_byte_data(client, DW9768_RING_PD_CONTROL_REG,
 					DW9768_PD_MODE_EN);
@@ -395,7 +402,8 @@ static int dw9768_init_controls(struct dw9768 *dw9768)
 
 	dw9768->focus = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_FOCUS_ABSOLUTE, 0,
 					  DW9768_MAX_FOCUS_POS,
-					  DW9768_FOCUS_STEPS, 0);
+					  DW9768_FOCUS_STEPS,
+					  dw9768->rest_pos);
 
 	if (hdl->error)
 		return hdl->error;
@@ -411,6 +419,7 @@ static int dw9768_probe(struct i2c_client *client)
 	struct dw9768 *dw9768;
 	bool full_power;
 	unsigned int i;
+	u16 infinity;
 	int ret;
 
 	dw9768 = devm_kzalloc_obj(dev, *dw9768);
@@ -423,6 +432,17 @@ static int dw9768_probe(struct i2c_client *client)
 	dw9768->aac_mode = DW9768_AAC_MODE_DEFAULT;
 	dw9768->aac_timing = DW9768_AAC_TIME_DEFAULT;
 	dw9768->clock_presc = DW9768_CLOCK_PRE_SCALE_DEFAULT;
+
+	/* The lens rests near its position for infinity */
+	dw9768->rest_pos = (uintptr_t)device_get_match_data(dev);
+	ret = nvmem_cell_read_u16(dev, "infinity", &infinity);
+	if (ret == -EPROBE_DEFER)
+		return ret;
+	if (!ret) {
+		infinity = be16_to_cpu((__force __be16)infinity);
+		if (infinity && infinity <= DW9768_MAX_FOCUS_POS)
+			dw9768->rest_pos = infinity;
+	}
 
 	/* Optional indication of AAC mode select */
 	fwnode_property_read_u32(dev_fwnode(dev), "dongwoon,aac-mode",
@@ -529,7 +549,7 @@ static void dw9768_remove(struct i2c_client *client)
 
 static const struct of_device_id dw9768_of_table[] = {
 	{ .compatible = "dongwoon,dw9768" },
-	{ .compatible = "giantec,gt9764" },
+	{ .compatible = "giantec,gt9764", .data = (void *)GT9764_REST_POS },
 	{ .compatible = "giantec,gt9769" },
 	{}
 };

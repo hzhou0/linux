@@ -13,6 +13,7 @@
 #include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pm.h>
 #include <linux/pm_wakeup.h>
 #include <linux/property.h>
 #include <linux/regulator/consumer.h>
@@ -455,6 +456,7 @@ static int ft8722_probe(struct spi_device *spi)
 	if (!ts)
 		return -ENOMEM;
 	ts->spi = spi;
+	spi_set_drvdata(spi, ts);
 	ts->tx = devm_kmalloc(dev, FT8722_DATA_OFFSET + FT8722_PACKET_SIZE + 2,
 			      GFP_KERNEL);
 	ts->rx = devm_kmalloc(dev, FT8722_DATA_OFFSET + FT8722_PACKET_SIZE + 2,
@@ -528,6 +530,36 @@ static int ft8722_probe(struct spi_device *spi)
 	return 0;
 }
 
+/*
+ * A gesture can only be read once the SPI controller has resumed, so leave its
+ * interrupt pending until then.
+ */
+static int ft8722_suspend(struct device *dev)
+{
+	struct ft8722 *ts = dev_get_drvdata(dev);
+
+	if (ts->gesture_mode) {
+		disable_irq(ts->spi->irq);
+		enable_irq_wake(ts->spi->irq);
+	}
+
+	return 0;
+}
+
+static int ft8722_resume(struct device *dev)
+{
+	struct ft8722 *ts = dev_get_drvdata(dev);
+
+	if (ts->gesture_mode) {
+		disable_irq_wake(ts->spi->irq);
+		enable_irq(ts->spi->irq);
+	}
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(ft8722_pm_ops, ft8722_suspend, ft8722_resume);
+
 static const struct of_device_id ft8722_of_match[] = {
 	{ .compatible = "focaltech,ft8722" },
 	{}
@@ -544,6 +576,7 @@ static struct spi_driver ft8722_driver = {
 	.driver = {
 		.name = "ft8722",
 		.of_match_table = ft8722_of_match,
+		.pm = pm_sleep_ptr(&ft8722_pm_ops),
 	},
 	.probe = ft8722_probe,
 	.id_table = ft8722_spi_ids,

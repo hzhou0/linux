@@ -32,7 +32,7 @@ behave as before.
 | `drivers/devfreq/mtk-cci-devfreq.c` | Voltage limits of the bus between the CPU clusters (CCI) |
 | `drivers/gpu/drm/mediatek/mtk_drm_drv.c` | Order of the display blocks |
 | `drivers/gpu/drm/panfrost/panfrost_drv.c` | Mali-G57 with two power domains |
-| `drivers/media/i2c/dw9768.c`, `Documentation/devicetree/bindings/media/i2c/dongwoon,dw9768.yaml` | Focus motor of the rear camera, Giantec GT9764 |
+| `drivers/media/i2c/dw9768.c`, `Documentation/devicetree/bindings/media/i2c/dongwoon,dw9768.yaml` | Focus motor of the rear camera, Giantec GT9764. It rests near the infinity position from the module's memory chip, not at 0 |
 | `drivers/memory/mtk-smi.c` | Bus priorities of the display, camera and video blocks |
 | `drivers/phy/mediatek/phy-mtk-mipi-dsi.c`, `phy-mtk-mipi-dsi.h` | Display transmitter |
 | `drivers/phy/mediatek/phy-mtk-tphy.c` | USB PHY. Adds `avalid_from_mode`, because this PHY can't sense VBUS |
@@ -107,7 +107,7 @@ from the [MT6833-Mainline](https://github.com/MT6833-Mainline/linux-mt6833) tree
 | File | Purpose |
 |---|---|
 | `drivers/gpu/drm/panel/panel-tianma-ft8722.c` | Screen, 1080x2400 at 60 and 90 Hz |
-| `drivers/input/touchscreen/ft8722.c` | Touch and double tap to wake. Loads the chip's firmware at each start, and again when the screen turns on or off |
+| `drivers/input/touchscreen/ft8722.c` | Touch and double tap to wake. Loads the chip's firmware at each start, and again when the screen turns on or off. The double tap also wakes the phone from suspend |
 | `drivers/video/backlight/ktd3137-camellia.c` | Backlight |
 | `drivers/iio/accel/icm40607.c` | Accelerometer |
 | `drivers/power/supply/mt6359-fuel-gauge.c` | Battery level |
