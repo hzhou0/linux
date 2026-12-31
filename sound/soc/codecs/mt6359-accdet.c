@@ -7,6 +7,7 @@
 //
 
 #include <linux/cleanup.h>
+#include <linux/iio/consumer.h>
 #include <linux/of.h>
 #include <linux/input.h>
 #include <linux/kthread.h>
@@ -51,6 +52,9 @@
 #define ACCDET_ANALOG_FASTDISCHARGE	BIT(12)
 #define ACCDET_DIGITAL_FASTDISCHARGE	BIT(13)
 #define ACCDET_AD_FASTDISCHRAGE		BIT(14)
+
+#define ACCDET_ADC_VREF_MV		1800
+#define ACCDET_ADC_BITS			12
 
 static struct platform_driver mt6359_accdet_driver;
 static const struct snd_soc_component_driver mt6359_accdet_soc_driver;
@@ -355,11 +359,36 @@ static unsigned int check_button(struct mt6359_accdet *priv, unsigned int v)
 	return 0;
 }
 
+static int accdet_read_button_voltage(struct mt6359_accdet *priv)
+{
+	unsigned int irq_val;
+	int ret, raw;
+
+	if (!priv->button_adc)
+		return 0;
+
+	ret = iio_read_channel_raw(priv->button_adc, &raw);
+	if (ret < 0)
+		return ret;
+
+	/* Pulling the plug looks like a button until its interrupt is raised. */
+	msleep(20);
+	ret = regmap_read(priv->regmap, ACCDET_IRQ_ADDR, &irq_val);
+	if (ret)
+		return ret;
+	if (irq_val & (ACCDET_EINT0_IRQ_MASK_SFT | ACCDET_EINT1_IRQ_MASK_SFT))
+		return -ENODEV;
+
+	priv->cali_voltage = raw * ACCDET_ADC_VREF_MV >> ACCDET_ADC_BITS;
+
+	return 0;
+}
+
 static void is_key_pressed(struct mt6359_accdet *priv, bool pressed)
 {
 	priv->btn_type = priv->jack_type & ~MT6359_ACCDET_BTN_MASK;
 
-	if (pressed)
+	if (pressed && !accdet_read_button_voltage(priv))
 		check_button(priv, priv->cali_voltage);
 }
 
@@ -960,6 +989,13 @@ static int mt6359_accdet_probe(struct platform_device *pdev)
 	}
 	mutex_init(&priv->res_lock);
 
+	priv->button_adc = devm_iio_channel_get(&pdev->dev, "button");
+	if (IS_ERR(priv->button_adc)) {
+		if (PTR_ERR(priv->button_adc) != -ENODEV)
+			return PTR_ERR(priv->button_adc);
+		priv->button_adc = NULL;
+	}
+
 	priv->accdet_workqueue = create_singlethread_workqueue("accdet");
 	INIT_WORK(&priv->accdet_work, mt6359_accdet_work);
 	if (!priv->accdet_workqueue) {
@@ -1065,3 +1101,4 @@ module_platform_driver(mt6359_accdet_driver)
 MODULE_DESCRIPTION("MT6359 ALSA SoC codec jack driver");
 MODULE_AUTHOR("Argus Lin <argus.lin@mediatek.com>");
 MODULE_LICENSE("GPL v2");
+MODULE_IMPORT_NS("IIO_CONSUMER");

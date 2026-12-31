@@ -104,6 +104,7 @@ struct mt6359_accdet {
 	struct snd_soc_jack *jack;
 	struct device *dev;
 	struct regmap *regmap;
+	struct iio_channel *button_adc;
 	struct dts_data *data;
 	unsigned int caps;
 	int accdet_irq;
