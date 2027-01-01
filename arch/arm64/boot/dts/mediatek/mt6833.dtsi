@@ -360,7 +360,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l &system_sleep>;
 			clocks = <&mcusys CLK_MCU_ARMPLL_LL_SEL>,
 				 <&topckgen CLK_TOP_ARMPLL_DIV_PLL1>;
 			clock-names = "cpu", "intermediate";
@@ -376,7 +376,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l &system_sleep>;
 			clocks = <&mcusys CLK_MCU_ARMPLL_LL_SEL>,
 				 <&topckgen CLK_TOP_ARMPLL_DIV_PLL1>;
 			clock-names = "cpu", "intermediate";
@@ -392,7 +392,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l &system_sleep>;
 			clocks = <&mcusys CLK_MCU_ARMPLL_LL_SEL>,
 				 <&topckgen CLK_TOP_ARMPLL_DIV_PLL1>;
 			clock-names = "cpu", "intermediate";
@@ -408,7 +408,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l &system_sleep>;
 			clocks = <&mcusys CLK_MCU_ARMPLL_LL_SEL>,
 				 <&topckgen CLK_TOP_ARMPLL_DIV_PLL1>;
 			clock-names = "cpu", "intermediate";
@@ -424,7 +424,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l &system_sleep>;
 			clocks = <&mcusys CLK_MCU_ARMPLL_LL_SEL>,
 				 <&topckgen CLK_TOP_ARMPLL_DIV_PLL1>;
 			clock-names = "cpu", "intermediate";
@@ -440,7 +440,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <382>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpu_ret_l &cpu_off_l>;
+			cpu-idle-states = <&cpu_ret_l &cpu_off_l &system_sleep>;
 			clocks = <&mcusys CLK_MCU_ARMPLL_LL_SEL>,
 				 <&topckgen CLK_TOP_ARMPLL_DIV_PLL1>;
 			clock-names = "cpu", "intermediate";
@@ -456,7 +456,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpu_ret_b &cpu_off_b>;
+			cpu-idle-states = <&cpu_ret_b &cpu_off_b &system_sleep>;
 			clocks = <&mcusys CLK_MCU_ARMPLL_BL_SEL>,
 				 <&topckgen CLK_TOP_ARMPLL_DIV_PLL1>;
 			clock-names = "cpu", "intermediate";
@@ -472,7 +472,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
 			clock-frequency = <2000000000>;
-			cpu-idle-states = <&cpu_ret_b &cpu_off_b>;
+			cpu-idle-states = <&cpu_ret_b &cpu_off_b &system_sleep>;
 			clocks = <&mcusys CLK_MCU_ARMPLL_BL_SEL>,
 				 <&topckgen CLK_TOP_ARMPLL_DIV_PLL1>;
 			clock-names = "cpu", "intermediate";
@@ -518,6 +518,16 @@
 				entry-latency-us = <100>;
 				exit-latency-us = <250>;
 				min-residency-us = <1900>;
+			};
+
+			/* Out of reach for the idle governor, only for suspend. */
+			system_sleep: system-sleep {
+				compatible = "arm,idle-state";
+				arm,psci-suspend-param = <0x01010100>;
+				local-timer-stop;
+				entry-latency-us = <500>;
+				exit-latency-us = <1400>;
+				min-residency-us = <0xffffffff>;
 			};
 		};
 	};
@@ -705,6 +715,13 @@
 						#power-domain-cells = <0>;
 					};
 				};
+
+				/* Without a user, so it goes off after boot. */
+				power-domain@11 {
+					reg = <MT6833_POWER_DOMAIN_MD>;
+					mediatek,infracfg = <&infracfg_ao>;
+					#power-domain-cells = <0>;
+				};
 			};
 
 			gpu_spm: gpu-power-controller {
@@ -723,7 +740,7 @@
 					#size-cells = <0>;
 					#power-domain-cells = <0>;
 
-					power-domain@3 {
+					mfg1: power-domain@3 {
 						reg = <MT6833_POWER_DOMAIN_MFG1>;
 						mediatek,infracfg-nao = <&infracfg_pdn>;
 						#address-cells = <1>;
@@ -826,6 +843,14 @@
 			#interrupt-cells = <3>;
 			interrupt-parent = <&gic>;
 			reg = <0 0xc53a650 0 0x50>;	/* INTPOL */
+		};
+
+		mcupm: power-controller@c55fb00 {
+			compatible = "mediatek,mt6833-mcupm";
+			reg = <0 0x0c55fb00 0 0x500>,
+			      <0 0x0c560000 0 0x3000>;
+			reg-names = "mbox", "ctrl";
+			status = "disabled";
 		};
 
 		gce: mailbox@10228000 {

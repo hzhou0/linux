@@ -441,15 +441,24 @@
 	/* Keep VSRAM within 200 mV of the GPU operating points. */
 	regulator-min-microvolt = <850000>;
 	regulator-max-microvolt = <850000>;
-	regulator-always-on;
 };
 
 &mt6359_vsram_others_ldo_reg {
 	regulator-always-on;
 };
 
+&mcupm {
+	memory-region = <&mcupm_reserved>;
+	mediatek,pmic = <&pmic>;
+	status = "okay";
+};
+
 &mfg0 {
 	domain-supply = <&mt6359_vproc1_buck_reg>;
+};
+
+&mfg1 {
+	domain-supply = <&mt6359_vsram_md_ldo_reg>;
 };
 
 &gpu {

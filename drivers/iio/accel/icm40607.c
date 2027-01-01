@@ -16,6 +16,7 @@
 #define ICM40607_PWR_MGMT0		0x4e
 #define ICM40607_ACCEL_MODE		GENMASK(1, 0)
 #define ICM40607_ACCEL_LOW_NOISE		0x03
+#define ICM40607_IDLE			BIT(4)
 #define ICM40607_ACCEL_CONFIG0		0x50
 #define ICM40607_ACCEL_FS_ODR		GENMASK(7, 0)
 #define ICM40607_ACCEL_16G_1KHZ		0x06
@@ -97,8 +98,28 @@ static const struct regmap_config icm40607_regmap_config = {
 
 static void icm40607_disable(void *regmap)
 {
-	regmap_update_bits(regmap, ICM40607_PWR_MGMT0, ICM40607_ACCEL_MODE, 0);
+	regmap_clear_bits(regmap, ICM40607_PWR_MGMT0,
+			  ICM40607_ACCEL_MODE | ICM40607_IDLE);
 }
+
+static int icm40607_suspend(struct device *dev)
+{
+	struct icm40607_data *data = iio_priv(dev_get_drvdata(dev));
+
+	icm40607_disable(data->regmap);
+
+	return 0;
+}
+
+static int icm40607_resume(struct device *dev)
+{
+	struct icm40607_data *data = iio_priv(dev_get_drvdata(dev));
+
+	return regmap_update_bits(data->regmap, ICM40607_PWR_MGMT0,
+				  ICM40607_ACCEL_MODE, ICM40607_ACCEL_LOW_NOISE);
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(icm40607_pm_ops, icm40607_suspend, icm40607_resume);
 
 static int icm40607_probe(struct spi_device *spi)
 {
@@ -112,6 +133,7 @@ static int icm40607_probe(struct spi_device *spi)
 	if (!indio_dev)
 		return -ENOMEM;
 
+	spi_set_drvdata(spi, indio_dev);
 	data = iio_priv(indio_dev);
 	data->regmap = devm_regmap_init_spi(spi, &icm40607_regmap_config);
 	if (IS_ERR(data->regmap))
@@ -173,6 +195,7 @@ static struct spi_driver icm40607_driver = {
 	.driver = {
 		.name = "icm40607",
 		.of_match_table = icm40607_of_match,
+		.pm = pm_sleep_ptr(&icm40607_pm_ops),
 	},
 	.probe = icm40607_probe,
 	.id_table = icm40607_ids,

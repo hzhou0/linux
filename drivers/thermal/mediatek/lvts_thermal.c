@@ -1642,10 +1642,28 @@ static int lvts_suspend(struct device *dev)
 	return 0;
 }
 
+/* Some SoCs switch the controller off in deep sleep, and it forgets its setup. */
+static int lvts_ctrl_restore(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+{
+	int ret;
+
+	if (readl(LVTS_EDATA00(lvts_ctrl->base)) == lvts_ctrl->calibration[0])
+		return 0;
+
+	ret = lvts_ctrl_connect(dev, lvts_ctrl);
+	if (ret)
+		return ret;
+
+	lvts_ctrl_initialize(dev, lvts_ctrl);
+	lvts_ctrl_calibrate(dev, lvts_ctrl);
+
+	return lvts_ctrl_configure(dev, lvts_ctrl);
+}
+
 static int lvts_resume(struct device *dev)
 {
 	struct lvts_domain *lvts_td;
-	int i, ret;
+	int i, err, ret;
 
 	lvts_td = dev_get_drvdata(dev);
 
@@ -1656,10 +1674,18 @@ static int lvts_resume(struct device *dev)
 	for (i = 0; i < lvts_td->num_lvts_ctrl; i++) {
 		lvts_ctrl_set_enable(&lvts_td->lvts_ctrl[i], true);
 		usleep_range(100, 200);
+
+		err = lvts_ctrl_restore(dev, &lvts_td->lvts_ctrl[i]);
+		if (err) {
+			dev_err(dev, "Failed to restore controller %d: %d\n",
+				i, err);
+			ret = err;
+		}
+
 		lvts_ctrl_monitor_enable(dev, &lvts_td->lvts_ctrl[i], true);
 	}
 
-	return 0;
+	return ret;
 }
 
 static const u32 default_conn_cmds[] = { 0xC103FFFF, 0xC502FF55 };

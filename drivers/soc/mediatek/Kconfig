@@ -69,6 +69,14 @@ config MTK_MMSYS
 	  Say yes here to add support for the MediaTek Multimedia
 	  Subsystem (MMSYS).
 
+config MTK_MT6833_MCUPM
+	bool "MediaTek MT6833 whole-chip sleep"
+	depends on ARM64 && ARM_PSCI_CPUIDLE
+	help
+	  Hands the CPU subsystem over to the firmware that switches it off
+	  in suspend, so that the main clock and the memory can sleep too.
+	  Without it, only the CPUs are off in suspend.
+
 config MTK_SVS
 	tristate "MediaTek Smart Voltage Scaling(SVS)"
 	depends on NVMEM_MTK_EFUSE && NVMEM

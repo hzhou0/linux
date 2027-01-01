@@ -16,11 +16,11 @@
 #define MT6833_PLL_FMIN		(1500UL * MHZ)
 #define MT6833_INTEGER_BITS	8
 
-#define PLL_B(_id, _name, _reg, _en_reg, _en_mask, _pwr_reg,		\
+#define PLL_OPS(_id, _name, _reg, _en_reg, _en_mask, _pwr_reg,		\
 			_flags,						\
 			_rst_bar_mask, _pd_reg, _pd_shift, _tuner_reg,	\
 			_tuner_en_reg, _tuner_en_bit, _pcw_reg,		\
-			_pcw_shift, _pcwbits, _div_table) {		\
+			_pcw_shift, _pcwbits, _div_table, _ops) {	\
 		.id = _id,						\
 		.name = _name,						\
 		.reg = _reg,						\
@@ -41,7 +41,19 @@
 		.pcwbits = _pcwbits,					\
 		.pcwibits = MT6833_INTEGER_BITS,			\
 		.div_table = _div_table,				\
+		.ops = _ops,						\
 	}
+
+#define PLL_B(_id, _name, _reg, _en_reg, _en_mask, _pwr_reg,		\
+			_flags,						\
+			_rst_bar_mask, _pd_reg, _pd_shift, _tuner_reg,	\
+			_tuner_en_reg, _tuner_en_bit, _pcw_reg,		\
+			_pcw_shift, _pcwbits, _div_table)		\
+		PLL_OPS(_id, _name, _reg, _en_reg, _en_mask, _pwr_reg,	\
+			_flags,						\
+			_rst_bar_mask, _pd_reg, _pd_shift, _tuner_reg,	\
+			_tuner_en_reg, _tuner_en_bit, _pcw_reg,		\
+			_pcw_shift, _pcwbits, _div_table, NULL)
 
 #define PLL(_id, _name, _reg, _en_reg, _en_mask, _pwr_reg,		\
 			_flags,						\
@@ -53,6 +65,19 @@
 			_rst_bar_mask, _pd_reg, _pd_shift, _tuner_reg,	\
 			_tuner_en_reg, _tuner_en_bit, _pcw_reg,		\
 			_pcw_shift, _pcwbits, NULL)			\
+
+/*
+ * panfrost keeps its clock prepared for good, so MFGPLL has to stop when it is
+ * disabled. A running PLL keeps the main clock on in suspend.
+ */
+static const struct clk_ops mfgpll_ops = {
+	.is_enabled	= mtk_pll_is_prepared,
+	.enable		= mtk_pll_prepare,
+	.disable	= mtk_pll_unprepare,
+	.recalc_rate	= mtk_pll_recalc_rate,
+	.determine_rate = mtk_pll_determine_rate,
+	.set_rate	= mtk_pll_set_rate,
+};
 
 static const struct mtk_pll_div_table armpll_div_table[] = {
 	{ 0, 3800UL * MHZ },
@@ -137,13 +162,13 @@ static const struct mtk_pll_data plls[] = {
 		0x0374, 24,
 		0, 0, 0,
 		0x0374, 0, 22),
-	PLL_B(CLK_APMIXED_MFGPLL, "mfgpll", 0x0268,
+	PLL_OPS(CLK_APMIXED_MFGPLL, "mfgpll", 0x0268,
 		0x0268, 0x00000001,
 		0x0274,
 		0, BIT(0),
 		0x026c, 24,
 		0, 0, 0,
-		0x026c, 0, 22, mfgpll_div_table),
+		0x026c, 0, 22, mfgpll_div_table, &mfgpll_ops),
 	PLL(CLK_APMIXED_TVDPLL, "tvdpll", 0x0380,
 		0x0380, 0x00000001,
 		0x038c,

@@ -1222,8 +1222,8 @@ static const unsigned int mt6833_pull_type[ARRAY_SIZE(mtk_pins_mt6833)] = {
 };
 
 static const char * const mt6833_pinctrl_register_base_names[] = {
-	"gpio", "iocfg_bl", "iocfg_bm", "iocfg_br",
-	"iocfg_lm", "iocfg_rb", "iocfg_rt",
+	"gpio", "iocfg_rb", "iocfg_bm", "iocfg_br",
+	"iocfg_lm", "iocfg_bl", "iocfg_rt",
 };
 
 static const struct mtk_eint_hw mt6833_eint_hw = {

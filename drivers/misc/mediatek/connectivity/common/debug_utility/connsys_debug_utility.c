@@ -798,8 +798,14 @@ static int connlog_eirq_init(const struct connlog_irq_config *irq_config)
 	pr_info("EINT CONN_LOG_IRQ(%d, %d)\n", irq_config->irq_num, irq_config->irq_flag);
 
 	iret = request_irq(gDev.conn2ApIrqId, connlog_eirq_isr, irq_config->irq_flag, "CONN_LOG_IRQ", NULL);
-	if (iret)
+	if (iret) {
 		pr_err("EINT IRQ(%d) NOT AVAILABLE!!\n", gDev.conn2ApIrqId);
+	} else {
+		iret = enable_irq_wake(gDev.conn2ApIrqId);
+		if (iret)
+			pr_err("enable irq wake fail,irq_no(%d),iret(%d)\n", gDev.conn2ApIrqId, iret);
+		iret = 0;
+	}
 
 	return iret;
 }

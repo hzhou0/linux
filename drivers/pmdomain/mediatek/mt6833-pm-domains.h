@@ -28,6 +28,9 @@
 #define MT6833_TOP_AXI_PROT_EN_MM_2_DISP	BIT(8)
 #define MT6833_TOP_AXI_PROT_EN_MM_2_DISP_2ND	BIT(9)
 #define MT6833_TOP_AXI_PROT_EN_VDNR_CAM		BIT(15)
+#define MT6833_TOP_AXI_PROT_EN_MD		BIT(7)
+#define MT6833_TOP_AXI_PROT_EN_VDNR_MD		(BIT(0) | BIT(10) |	\
+						 BIT(16))
 
 static enum scpsys_bus_prot_block scpsys_bus_prot_blocks_mt6833[] = {
 	BUS_PROT_BLOCK_INFRA,
@@ -113,7 +116,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6833[] = {
 					MT8192_TOP_AXI_PROT_EN_2_STA1),
 			MT6833_BUS_PROT_MFG1_WAY,
 		},
-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
+		.caps = MTK_SCPD_KEEP_DEFAULT_OFF | MTK_SCPD_DOMAIN_SUPPLY,
 	},
 	[MT6833_POWER_DOMAIN_MFG2] = {
 		.name = "mfg2",
@@ -252,6 +255,27 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6833[] = {
 				    MT8192_TOP_AXI_PROT_EN_MM_CLR,
 				    MT8192_TOP_AXI_PROT_EN_MM_STA1),
 		},
+	},
+	[MT6833_POWER_DOMAIN_MD] = {
+		.name = "md",
+		.sta_mask = BIT(0),
+		.ctl_offs = 0x0300,
+		.pwr_sta_offs = 0x016c,
+		/* The modem has no second status bit. */
+		.pwr_sta2nd_offs = 0x016c,
+		.ext_buck_iso_offs = 0x0398,
+		.ext_buck_iso_mask = GENMASK(1, 0),
+		.bp_cfg = {
+			BUS_PROT_WR_IGN(INFRA, MT6833_TOP_AXI_PROT_EN_MD,
+					MT8192_TOP_AXI_PROT_EN_SET,
+					MT8192_TOP_AXI_PROT_EN_CLR,
+					MT8192_TOP_AXI_PROT_EN_STA1),
+			BUS_PROT_WR_IGN(INFRA, MT6833_TOP_AXI_PROT_EN_VDNR_MD,
+					MT8192_TOP_AXI_PROT_EN_VDNR_SET,
+					MT8192_TOP_AXI_PROT_EN_VDNR_CLR,
+					MT8192_TOP_AXI_PROT_EN_VDNR_STA1),
+		},
+		.caps = MTK_SCPD_MODEM_PWRSEQ | MTK_SCPD_EXT_BUCK_ISO,
 	},
 };
 

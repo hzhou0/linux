@@ -252,6 +252,20 @@ static int mtk_musb_set_mode(struct musb *musb, u8 mode)
 	return 0;
 }
 
+static void mtk_musb_init_regs(struct musb *musb)
+{
+	/* Set TX/RX toggle enable */
+	musb_writew(musb->mregs, MUSB_TXTOGEN, MTK_TOGGLE_EN);
+	musb_writew(musb->mregs, MUSB_RXTOGEN, MTK_TOGGLE_EN);
+
+#if defined(CONFIG_USB_INVENTRA_DMA)
+	musb_writel(musb->mregs, MUSB_HSDMA_INTR,
+		    DMA_INTR_STATUS_MSK | DMA_INTR_UNMASK_SET_MSK);
+#endif
+	musb_writel(musb->mregs, USB_L1INTM, TX_INT_STATUS | RX_INT_STATUS |
+		    USBCOM_INT_STATUS | DMA_INT_STATUS);
+}
+
 static int mtk_musb_init(struct musb *musb)
 {
 	struct device *dev = musb->controller;
@@ -263,10 +277,6 @@ static int mtk_musb_init(struct musb *musb)
 	musb->xceiv = glue->xceiv;
 	musb->is_host = false;
 	musb->isr = mtk_musb_interrupt;
-
-	/* Set TX/RX toggle enable */
-	musb_writew(musb->mregs, MUSB_TXTOGEN, MTK_TOGGLE_EN);
-	musb_writew(musb->mregs, MUSB_RXTOGEN, MTK_TOGGLE_EN);
 
 	if (musb->port_mode == MUSB_OTG) {
 		ret = mtk_otg_switch_init(glue);
@@ -284,12 +294,8 @@ static int mtk_musb_init(struct musb *musb)
 
 	phy_set_mode(glue->phy, glue->phy_mode);
 
-#if defined(CONFIG_USB_INVENTRA_DMA)
-	musb_writel(musb->mregs, MUSB_HSDMA_INTR,
-		    DMA_INTR_STATUS_MSK | DMA_INTR_UNMASK_SET_MSK);
-#endif
-	musb_writel(musb->mregs, USB_L1INTM, TX_INT_STATUS | RX_INT_STATUS |
-		    USBCOM_INT_STATUS | DMA_INT_STATUS);
+	mtk_musb_init_regs(musb);
+
 	return 0;
 
 err_phy_power_on:
@@ -513,6 +519,43 @@ static void mtk_musb_remove(struct platform_device *pdev)
 	usb_phy_generic_unregister(usb_phy);
 }
 
+static int mtk_musb_suspend_noirq(struct device *dev)
+{
+	struct mtk_glue *glue = dev_get_drvdata(dev);
+
+	if (glue->role != USB_ROLE_NONE)
+		phy_power_off(glue->phy);
+
+	clk_bulk_disable_unprepare(MTK_MUSB_CLKS_NUM, glue->clks);
+
+	return 0;
+}
+
+static int mtk_musb_resume_noirq(struct device *dev)
+{
+	struct mtk_glue *glue = dev_get_drvdata(dev);
+	int ret;
+
+	ret = clk_bulk_prepare_enable(MTK_MUSB_CLKS_NUM, glue->clks);
+	if (ret)
+		return ret;
+
+	if (glue->role != USB_ROLE_NONE) {
+		phy_power_on(glue->phy);
+		phy_set_mode(glue->phy, glue->phy_mode);
+	}
+
+	/* The core doesn't restore these. */
+	if (glue->musb)
+		mtk_musb_init_regs(glue->musb);
+
+	return 0;
+}
+
+static const struct dev_pm_ops mtk_musb_pm_ops = {
+	NOIRQ_SYSTEM_SLEEP_PM_OPS(mtk_musb_suspend_noirq, mtk_musb_resume_noirq)
+};
+
 #ifdef CONFIG_OF
 static const struct of_device_id mtk_musb_match[] = {
 	{.compatible = "mediatek,mtk-musb",},
@@ -526,6 +569,7 @@ static struct platform_driver mtk_musb_driver = {
 	.remove = mtk_musb_remove,
 	.driver = {
 		   .name = "musb-mtk",
+		   .pm = pm_sleep_ptr(&mtk_musb_pm_ops),
 		   .of_match_table = of_match_ptr(mtk_musb_match),
 	},
 };

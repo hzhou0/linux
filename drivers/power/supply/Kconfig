@@ -46,6 +46,13 @@ config FUEL_GAUGE_MT6359
 	  Battery state of charge from the coulomb counter (FGADC) of the
 	  MediaTek MT6359 PMIC. The bootloader must leave the FGADC enabled.
 
+config SLEEP_CURRENT
+	tristate "Charge used during suspend-to-idle (test)"
+	depends on PM_SLEEP
+	help
+	  Measures how much charge the battery loses in each suspend, without
+	  falling asleep and waking up. Only for tests; it delays each suspend.
+
 config GENERIC_ADC_BATTERY
 	tristate "Generic battery support using IIO"
 	depends on IIO

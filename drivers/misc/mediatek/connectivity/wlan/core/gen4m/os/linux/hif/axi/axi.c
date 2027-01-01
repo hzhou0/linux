@@ -970,15 +970,14 @@ static int mtk_axi_disarm_wake(struct GL_HIF_INFO *hif)
 	return ret;
 }
 
-/* Opt-in while the MT6833 system-sleep handshake is being validated. */
-static bool suspend_fw_own;
+static bool suspend_fw_own = true;
 module_param(suspend_fw_own, bool, 0644);
 MODULE_PARM_DESC(suspend_fw_own,
 	"Wait for the AXI HIF thread to return ownership to firmware on suspend");
 
 /* A cancelled scan may still complete in firmware after the host FSM is
  * idle. CONN2AP observes that HIF request even when the Linux IRQ is masked.
- * Keep it as a real PM wake IRQ during the opt-in ownership handshake so
+ * Keep it as a real PM wake IRQ during the ownership handshake so
  * pending work wakes Linux instead of repeatedly waking only the firmware.
  */
 static bool suspend_hif_wake = true;
@@ -998,8 +997,8 @@ static int mtk_axi_suspend_firmware_own(struct GLUE_INFO *glue)
 	 * Its completion then holds CONN2AP asserted while the HIF IRQ cannot
 	 * drain it. Let the existing scan/HIF workers finish with IRQs enabled;
 	 * firmware ownership alone does not mean an offloaded scan has ended.
-	 * This remains part of the opt-in suspend handshake. Bound the wait and
-	 * abort suspend on timeout rather than masking a live firmware request.
+	 * Bound the wait and abort suspend on timeout rather than masking a live
+	 * firmware request.
 	 */
 	for (attempt = 0; attempt < 500; attempt++) {
 		if (READ_ONCE(adapter->rWifiVar.rScanInfo.eCurrentState) ==
@@ -1049,6 +1048,11 @@ static int mtk_axi_suspend(IN struct platform_device *pdev,
 	adapter = g_prGlueInfo->prAdapter;
 	if (!adapter)
 		goto out;
+
+	/* Its timer takes ownership back from the firmware. The next packet
+	 * starts it again.
+	 */
+	kalPerMonStop(g_prGlueInfo);
 
 	/* WoWLAN controls packet wake policy. HIF completion wake also protects
 	 * a disconnected host against unfinished firmware work during s2idle.
