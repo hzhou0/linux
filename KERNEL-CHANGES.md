@@ -89,7 +89,7 @@ One or a few lines each, to build the new files below.
 | `drivers/clk/mediatek/clk-mt6833-img.c` | Image processor clocks |
 | `drivers/pinctrl/mediatek/pinctrl-mt6833.c`, `pinctrl-mtk-mt6833.h` | Pins |
 | `drivers/pmdomain/mediatek/mt6833-pm-domains.h` | Power domains: audio, wireless, GPU, display, camera, image processor, video encoder, modem. Nothing uses the modem, so it goes off after boot |
-| `drivers/soc/mediatek/mtk-mt6833-mcupm.c` | Whole-chip sleep. Starts the firmware that switches the CPU block off in suspend, so that the main clock and the memory sleep too, and lets nine MT6359 supplies go into low-power mode with them. Warns after a sleep that left the main clock on, and names what blocked it |
+| `drivers/soc/mediatek/mtk-mt6833-mcupm.c` | Whole-chip sleep. Starts the firmware that switches the CPU block off in suspend, so that the main clock and the memory sleep too, and lets the MT6359 supplies go into low-power mode with them, as stock does. Warns after a sleep that left the main clock on, and names what blocked it |
 | `drivers/soc/mediatek/mt6833-mmsys.h` | Display routing table |
 | `drivers/phy/mediatek/phy-mtk-mipi-dsi-mt6833.c` | Display transmitter, C-PHY only |
 | `drivers/phy/mediatek/phy-mtk-mipi-csi-mt6833.c` | Camera receiver PHY |

@@ -359,6 +359,14 @@
 	mediatek,mic-type-2 = <3>;
 };
 
+&mt6359_va09_ldo_reg {
+	regulator-always-on;
+};
+
+&mt6359_vbif28_ldo_reg {
+	regulator-always-on;
+};
+
 /* The radio driver sets these between 2.8 V and 3.5 V. */
 &mt6359_vcamio_ldo_reg {
 	regulator-min-microvolt = <1800000>;
@@ -430,6 +438,11 @@
 };
 
 &mt6359_vproc2_buck_reg {
+	regulator-always-on;
+};
+
+&mt6359_vpu_buck_reg {
+	/* Switching it off costs about 10 mA in suspend. */
 	regulator-always-on;
 };
 

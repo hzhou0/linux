@@ -56,6 +56,7 @@
 #define   MCUPM_PWR_CTRL_MCUSYS		BIT(0)
 #define   MCUPM_PWR_CTRL_BUCK		BIT(1)
 #define   MCUPM_PWR_CTRL_ARMPLL		BIT(2)
+#define   MCUPM_PWR_CTRL_CM		BIT(3)
 #define MCUPM_BUCK_MODE			0x18
 #define   MCUPM_BUCK_OFF		2
 #define MCUPM_ARMPLL_MODE		0x1c
@@ -102,28 +103,34 @@ static const struct mcupm_irq mt6833_irqs[] = {
 };
 
 /*
- * MT6359 supplies that go into low-power mode while the clock requests
- * SRCLKEN0 and SRCLKEN2 are both off. Their bits are 0 and 2 in each field.
+ * MT6359 supplies that go into low-power mode, or off, while the clock
+ * requests that use them are all off. SRCLKENn is bit n in each field.
  */
-#define MT6359_LP_USERS			(BIT(0) | BIT(2))
+#define MT6359_LP_AP			(BIT(0) | BIT(2))
+#define MT6359_LP_MODEM			BIT(1)
 #define MT6359_LP_CFG			0x6	/* from op_en */
 
 struct mcupm_supply {
 	u16 op_mode;
 	u16 op_en;
 	u8 op_mode_shift;
+	u8 users;
+	bool off;
 };
 
 static const struct mcupm_supply mt6359_lp_supplies[] = {
-	{ 0x1520, 0x1514, 0 },		/* VCORE */
-	{ 0x1820, 0x1814, 0 },		/* VS1 */
-	{ 0x18a0, 0x1894, 0 },		/* VS2 */
-	{ 0x1b9c, 0x1ba0, 10 },		/* VXO22 */
-	{ 0x1bc0, 0x1bc4, 10 },		/* VRF12 */
-	{ 0x1c66, 0x1c6a, 10 },		/* VA12 */
-	{ 0x1c8a, 0x1c8e, 10 },		/* VAUX18 */
-	{ 0x1d0a, 0x1d0e, 10 },		/* VUSB */
-	{ 0x1f0a, 0x1f16, 10 },		/* VSRAM_OTHERS */
+	{ 0x1520, 0x1514, 0, MT6359_LP_AP },	/* VCORE */
+	{ 0x14a0, 0x1494, 0, MT6359_LP_MODEM },	/* VPU */
+	{ 0x1820, 0x1814, 0, MT6359_LP_AP },	/* VS1 */
+	{ 0x18a0, 0x1894, 0, MT6359_LP_AP },	/* VS2 */
+	{ 0x1b9c, 0x1ba0, 10, MT6359_LP_AP },	/* VXO22 */
+	{ 0x1bc0, 0x1bc4, 10, MT6359_LP_AP },	/* VRF12 */
+	{ 0x1c66, 0x1c6a, 10, MT6359_LP_AP },	/* VA12 */
+	{ 0x1c42, 0x1c46, 10, MT6359_LP_MODEM },	/* VA09 */
+	{ 0x1c8a, 0x1c8e, 10, MT6359_LP_AP },	/* VAUX18 */
+	{ 0x1d0a, 0x1d0e, 10, MT6359_LP_AP },	/* VUSB */
+	{ 0x1d42, 0x1d46, 10, MT6359_LP_AP, true },	/* VBIF28 */
+	{ 0x1f0a, 0x1f16, 10, MT6359_LP_AP },	/* VSRAM_OTHERS */
 };
 
 /* What the firmware checks before it switches the main clock off */
@@ -206,10 +213,11 @@ static int mcupm_set_supplies(struct regmap *pmic)
 
 		/* Low power instead of off has to be set before the enable. */
 		ret = regmap_set_bits(pmic, supply->op_mode,
-				      MT6359_LP_USERS << supply->op_mode_shift) ?:
-		      regmap_set_bits(pmic, supply->op_en + MT6359_LP_CFG,
-				      MT6359_LP_USERS) ?:
-		      regmap_set_bits(pmic, supply->op_en, MT6359_LP_USERS);
+				      supply->users << supply->op_mode_shift) ?:
+		      regmap_update_bits(pmic, supply->op_en + MT6359_LP_CFG,
+					 supply->users,
+					 supply->off ? 0 : supply->users) ?:
+		      regmap_set_bits(pmic, supply->op_en, supply->users);
 		if (ret)
 			return ret;
 	}
@@ -316,7 +324,8 @@ static int mcupm_start(struct device *dev, struct mcupm *mcupm)
 	writel(MCUPM_BUCK_OFF, mbox + MCUPM_BUCK_MODE);
 	writel(MCUPM_ARMPLL_OFF, mbox + MCUPM_ARMPLL_MODE);
 	writel(MCUPM_PWR_CTRL_MCUSYS | MCUPM_PWR_CTRL_BUCK |
-	       MCUPM_PWR_CTRL_ARMPLL, mbox + MCUPM_PWR_CTRL);
+	       MCUPM_PWR_CTRL_ARMPLL | MCUPM_PWR_CTRL_CM,
+	       mbox + MCUPM_PWR_CTRL);
 	writel(MCUPM_AP_READY_MT6360, mbox + MCUPM_AP_READY);
 
 	return readl_poll_timeout(mbox + MCUPM_TASK_STATE, state,
